@@ -58,12 +58,6 @@ details input { width: 100%; box-sizing: border-box; }
   background: transparent; color: var(--muted); cursor: nwse-resize; touch-action: none; line-height: 12px; }
 .min .bd, .min [data-resize] { display: none; }
 .box.min { height: auto !important; }
-.hopper-area { position: fixed; inset: 8px; z-index: 2147483647; pointer-events: none; }
-[data-hopper] { position: absolute; width: max-content; max-width: 100%; box-sizing: border-box;
-  padding: .2em .55em; border-radius: .35em; background: var(--bg); color: var(--gold); border: 1px solid var(--line-2);
-  font: 700 24px/1.25 system-ui, sans-serif; font-variant-numeric: tabular-nums;
-  touch-action: none; user-select: none; pointer-events: auto; cursor: grab; }
-[data-hopper]:active { cursor: grabbing; }
 .muted { color: var(--muted); font-size: 11px; }
 `;
 
@@ -87,11 +81,6 @@ export function mountHud(runner: Runner, recorder: Recorder) {
         <button class="b" data-run title="Run right now (practice, any phase)">Run now</button>
         <button class="b stop" data-stop>Stop</button>
       </div>
-      <details data-rebuilt-only><summary>Hopper display</summary>
-        <div class="grid"><label for="hopper-size">Text size</label><input id="hopper-size" type="range" min="12" max="72"></div>
-        <div class="row"><button class="b" data-hopper-center>Move to top center</button></div>
-        <div class="muted">Drag the hopper count to place it anywhere.</div>
-      </details>
       <details data-rec><summary>Record a drive</summary>
         <div class="muted" style="margin-top:6px">Drive the auto yourself. Your path, stops, and button presses (intake, shoot, climb, …) become a routine you can import into the planner.</div>
         <div class="row" style="margin-top:6px">
@@ -133,11 +122,11 @@ export function mountHud(runner: Runner, recorder: Recorder) {
     </div>
     <button data-resize title="Resize window (drag or use arrow keys)" aria-label="Resize window">◢</button>
   </div>
-  <div class="hopper-area"><div data-hopper hidden title="Drag to move hopper count"></div></div>`;
+`;
   document.body.appendChild(host);
 
   const $ = <T extends Element>(sel: string) => root.querySelector(sel) as T;
-  // FRS only publishes its robot roster (drive rates, hopper) in Rebuilt
+  // FRS only publishes its robot roster (drive rates) in Rebuilt
   const hasRoster = GAME.id === 'rebuilt';
   if (!hasRoster) root.querySelectorAll<HTMLElement>('[data-rebuilt-only]').forEach((el) => (el.hidden = true));
   const box = $<HTMLDivElement>('.box');
@@ -147,55 +136,6 @@ export function mountHud(runner: Runner, recorder: Recorder) {
   const driverEl = $<HTMLDivElement>('[data-driver]');
   const robotEl = $('[data-robot]');
   const teamEl = $('[data-team]');
-  const hopperEl = $<HTMLDivElement>('[data-hopper]');
-  const hopperArea = $<HTMLDivElement>('.hopper-area');
-  const size = $<HTMLInputElement>('#hopper-size');
-  const layout = { ...store.settings().hopperLayout };
-  const applyLayout = () => {
-    const x = layout.x * 100 + '%';
-    const y = layout.y * 100 + '%';
-    hopperEl.style.left = x;
-    hopperEl.style.top = y;
-    hopperEl.style.transform = `translate(-${x}, -${y})`;
-    hopperEl.style.fontSize = layout.fontSize + 'px';
-  };
-  const saveLayout = () => store.setSettings({ hopperLayout: { ...layout } });
-  size.value = String(layout.fontSize);
-  size.addEventListener('input', () => {
-    layout.fontSize = size.valueAsNumber;
-    applyLayout();
-  });
-  size.addEventListener('change', saveLayout);
-  $('[data-hopper-center]').addEventListener('click', () => {
-    layout.x = 0.5;
-    layout.y = 0;
-    applyLayout();
-    saveLayout();
-  });
-  applyLayout();
-
-  let drag: { id: number; dx: number; dy: number } | null = null;
-  hopperEl.addEventListener('pointerdown', (e) => {
-    if (drag || e.button !== 0) return;
-    e.preventDefault();
-    const rect = hopperEl.getBoundingClientRect();
-    drag = { id: e.pointerId, dx: e.clientX - rect.left, dy: e.clientY - rect.top };
-    hopperEl.setPointerCapture(e.pointerId);
-  });
-  hopperEl.addEventListener('pointermove', (e) => {
-    if (!drag || drag.id !== e.pointerId) return;
-    const area = hopperArea.getBoundingClientRect();
-    const rect = hopperEl.getBoundingClientRect();
-    // Store fractions of the available travel so the badge stays visible after resizing.
-    const fraction = (offset: number, travel: number) => Math.max(0, Math.min(1, offset / Math.max(1, travel)));
-    layout.x = fraction(e.clientX - area.left - drag.dx, area.width - rect.width);
-    layout.y = fraction(e.clientY - area.top - drag.dy, area.height - rect.height);
-    applyLayout();
-  });
-  hopperEl.addEventListener('lostpointercapture', () => {
-    drag = null;
-    saveLayout();
-  });
   const recResult = $<HTMLDivElement>('[data-rec-result]');
   const recSummary = $<HTMLDivElement>('[data-rec-summary]');
   // whichever of runner / recorder acted last owns the status line
@@ -460,11 +400,10 @@ export function mountHud(runner: Runner, recorder: Recorder) {
         ? `${label}${mode.alliance ? ' · ' + mode.alliance : ''}`
         : `${label}: ${mode.reason}`;
       if (mode.kind === 'singleplayer' || mode.kind === 'multiplayer') {
-        const { profile, team, balls, driveRates } = readDriverDisplay(mode.kind);
+        const { profile, team, driveRates } = readDriverDisplay(mode.kind);
         if (autoOn()) rates = driveRates;
         robotEl.textContent = profile?.robotName ?? (team == null ? 'Looking for your robot…' : 'Your robot');
         teamEl.textContent = [team != null && `Team ${team}`, profile?.name, profile?.region].filter(Boolean).join(' · ');
-        hopperEl.textContent = balls === null ? 'Hopper count unavailable' : `Hopper: ${balls} ${balls === 1 ? 'ball' : 'balls'}`;
         driverEl.hidden = false;
       }
       modeEl.style.color = mode.allowed ? '' : '#fca5a5';
@@ -473,7 +412,6 @@ export function mountHud(runner: Runner, recorder: Recorder) {
     const plannedRobot = autoOn() ? plannerRobot(store.selected()?.robotId) : undefined;
     const liveRates = rates;
     rates ??= plannedRobot ?? null;
-    hopperEl.hidden = driverEl.hidden || !hasRoster;
     measureButton.disabled = autoOn();
     calSource.textContent = autoOn()
       ? (liveRates ? 'Using the current robot’s speed and turn rate.' : plannedRobot ? `Using planner robot ${plannedRobot.label} until live calibration is available.` : 'Using saved settings until the robot profile is available.')

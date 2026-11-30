@@ -65,7 +65,7 @@ Under **Robot & speed limits**, set your robot's **Shooting (balls/s)**, **Hoppe
 so every auto that uses that robot picks them up. A Shoot step tells you how long it needs to empty
 the hopper at that rate.
 
-In FRS, the panel's minimap shows the live balls, and the hopper badge counts the balls in your robot.
+In FRS, the panel's minimap shows the live balls.
 
 ## Record an auto in FRS
 

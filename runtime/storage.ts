@@ -8,7 +8,6 @@ export interface Settings {
   /** standard-gamepad button index for each mechanism */
   buttonMap: Record<ButtonId, number>;
   panelSize: { width: number; height: number } | null;
-  hopperLayout: { x: number; y: number; fontSize: number };
   autoCalibrate: boolean;
   autoRearm: boolean;
   kP: number; // 1/s, position correction
@@ -18,7 +17,6 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   cal: { ...DEFAULT_CALIBRATION },
   panelSize: null,
-  hopperLayout: { x: 0.5, y: 0, fontSize: 24 },
   autoCalibrate: true,
   front: DEFAULT_FRONT,
   buttonMap: Object.fromEntries(buttonIds(GAME).map((b) => [b, GAME.buttons[b].pad])),
@@ -64,7 +62,6 @@ let settings: Settings = (() => {
   return {
     ...DEFAULT_SETTINGS,
     ...s,
-    hopperLayout: { ...DEFAULT_SETTINGS.hopperLayout, ...s.hopperLayout },
     cal: { ...DEFAULT_SETTINGS.cal, ...(s.cal ?? {}) },
     buttonMap: { ...DEFAULT_SETTINGS.buttonMap, ...(s.buttonMap ?? {}) },
   };

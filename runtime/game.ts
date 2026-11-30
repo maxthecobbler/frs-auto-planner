@@ -303,18 +303,6 @@ export function readDriverDisplay(kind: 'singleplayer' | 'multiplayer') {
     : Array.isArray(robots) ? robots.find((r: Any) => r.local === true) : null;
   const team = local?.team ?? (kind === 'singleplayer' ? gameState()?.team : null);
   const profile = roster?.find(entry => entry.number === team);
-  // FRS v50 leaves `hopperFuel` at 0, so count the balls it marks "in a robot" (where 2) that sit
-  // inside ours; fall back to hopperFuel if the ball list isn't there
-  let fuel = local?.hopperFuel;
-  const f = netView?.view?.fuel;
-  if (local?.pos && f?.pos && f?.where && Number.isSafeInteger(f.count)) {
-    let n = 0;
-    for (let i = 0; i < f.count; i++) {
-      if (f.where[i] !== 2) continue;
-      if (Math.hypot(f.pos[i * 3] - local.pos[0], f.pos[i * 3 + 2] - local.pos[2]) < 0.9) n++;
-    }
-    fuel = n;
-  }
   const feel = profile?.drive?.feel;
   // FRS maps full translation to maxSpeed and full rotation to 45% of turnRate.
   const driveRates = feel && Number.isFinite(feel.maxSpeed) && feel.maxSpeed > 0
@@ -325,7 +313,6 @@ export function readDriverDisplay(kind: 'singleplayer' | 'multiplayer') {
     team: profile?.shownAs?.number ?? team,
     profile,
     driveRates,
-    balls: Number.isSafeInteger(fuel) && fuel >= 0 ? fuel as number : null,
   };
 }
 

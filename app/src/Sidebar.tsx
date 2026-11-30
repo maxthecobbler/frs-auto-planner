@@ -353,7 +353,7 @@ function BallSettings({ robotId }: { robotId?: number }) {
         {field('intakeRate', 'Intake (balls/s)', 'How fast the intake can swallow balls', 1)}
         {field('expand', 'Hopper expands (m)', 'How far the intake side sticks out past the front bumper once the hopper slides out', 0.01)}
       </div>
-      <p className="hint">Hopper: {when} The field shows it on the robot's front.</p>
+      <p className="hint">Hopper: {when} The field draws the robot that much longer at the front.</p>
       <p className="hint">
         {changed ? (
           <>

@@ -117,7 +117,6 @@ export function FieldCanvas() {
         stroke: 'rgba(148,163,184,0.7)',
         fill: 'rgba(148,163,184,0.08)',
         expand: i > 0 ? ghostExpand : 0,
-        expandHalf: stats?.intakeHalf,
       });
     });
 
@@ -205,7 +204,7 @@ export function FieldCanvas() {
     if (sched.path.samples.length) {
       const ref = referenceAt(sched, previewT);
       const expand = stats ? expansionAt(stats, previewT, firstIntakeTime(sched, game)) : 0;
-      drawRobot(ctx, view, ref.pose, { size: game.robotSize, stroke: '#facc15', fill: 'rgba(250,204,21,0.3)', expand, expandHalf: stats?.intakeHalf });
+      drawRobot(ctx, view, ref.pose, { size: game.robotSize, stroke: '#facc15', fill: 'rgba(250,204,21,0.3)', expand });
     }
 
     // tool hint near cursor

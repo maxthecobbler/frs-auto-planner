@@ -127,7 +127,7 @@ export function drawRobot(
   ctx: CanvasRenderingContext2D,
   v: View,
   pose: Pose,
-  opts: { size?: number; fill?: string; stroke?: string; alpha?: number; expand?: number; expandHalf?: number } = {},
+  opts: { size?: number; fill?: string; stroke?: string; alpha?: number; expand?: number } = {},
 ) {
   const size = (opts.size ?? 0.9) * v.scale;
   const { cx, cy } = toCanvas(v, pose.x, pose.y);
@@ -138,23 +138,17 @@ export function drawRobot(
   ctx.fillStyle = opts.fill ?? 'rgba(250,204,21,0.25)';
   ctx.strokeStyle = opts.stroke ?? '#facc15';
   ctx.lineWidth = 2;
-  ctx.fillRect(-size / 2, -size / 2, size, size);
-  ctx.strokeRect(-size / 2, -size / 2, size, size);
-  // hopper / intake slid out past the front bumper
-  if (opts.expand && opts.expand > 0.005) {
-    const ex = opts.expand * v.scale;
-    const eh = Math.min(size / 2, (opts.expandHalf ?? 0.32) * v.scale);
-    ctx.lineWidth = 1.5;
-    ctx.fillRect(size / 2, -eh, ex, eh * 2);
-    ctx.strokeRect(size / 2, -eh, ex, eh * 2);
-    ctx.lineWidth = 2;
-  }
+  // a hopper slid out past the front bumper makes the robot longer at the front
+  const ex = Math.max(0, opts.expand ?? 0) * v.scale;
+  const front = size / 2 + ex;
+  ctx.fillRect(-size / 2, -size / 2, size + ex, size);
+  ctx.strokeRect(-size / 2, -size / 2, size + ex, size);
   // front triangle
   ctx.fillStyle = opts.stroke ?? '#facc15';
   ctx.beginPath();
-  ctx.moveTo(size / 2, 0);
-  ctx.lineTo(size / 2 - size * 0.3, -size * 0.22);
-  ctx.lineTo(size / 2 - size * 0.3, size * 0.22);
+  ctx.moveTo(front, 0);
+  ctx.lineTo(front - size * 0.3, -size * 0.22);
+  ctx.lineTo(front - size * 0.3, size * 0.22);
   ctx.closePath();
   ctx.fill();
   ctx.restore();

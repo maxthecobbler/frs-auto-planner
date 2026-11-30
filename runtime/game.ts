@@ -303,7 +303,18 @@ export function readDriverDisplay(kind: 'singleplayer' | 'multiplayer') {
     : Array.isArray(robots) ? robots.find((r: Any) => r.local === true) : null;
   const team = local?.team ?? (kind === 'singleplayer' ? gameState()?.team : null);
   const profile = roster?.find(entry => entry.number === team);
-  const fuel = local?.hopperFuel;
+  // FRS v50 leaves `hopperFuel` at 0, so count the balls it marks "in a robot" (where 2) that sit
+  // inside ours; fall back to hopperFuel if the ball list isn't there
+  let fuel = local?.hopperFuel;
+  const f = netView?.view?.fuel;
+  if (local?.pos && f?.pos && f?.where && Number.isSafeInteger(f.count)) {
+    let n = 0;
+    for (let i = 0; i < f.count; i++) {
+      if (f.where[i] !== 2) continue;
+      if (Math.hypot(f.pos[i * 3] - local.pos[0], f.pos[i * 3 + 2] - local.pos[2]) < 0.9) n++;
+    }
+    fuel = n;
+  }
   const feel = profile?.drive?.feel;
   // FRS maps full translation to maxSpeed and full rotation to 45% of turnRate.
   const driveRates = feel && Number.isFinite(feel.maxSpeed) && feel.maxSpeed > 0
@@ -316,6 +327,31 @@ export function readDriverDisplay(kind: 'singleplayer' | 'multiplayer') {
     driveRates,
     balls: Number.isSafeInteger(fuel) && fuel >= 0 ? fuel as number : null,
   };
+}
+
+/**
+ * Rebuilt: every ball FRS is simulating, in field meters. FRS streams them in the match view as
+ * `view.fuel = { count, pos: Float32Array(xyz…), where: Uint8Array }`, where `where` is
+ * 0 on the floor, 1 in the air, 2 in a robot, 3 in a hub, 4 in an outpost, 6 in a chute.
+ * Returned state uses the planner's codes: 0 floor, 1 air, 2 not on the field.
+ */
+let fuelBuf: { xy: Float32Array; state: Uint8Array } | null = null;
+export function readFuel(): { n: number; xy: Float32Array; state: Uint8Array } | null {
+  if (GAME.id !== 'rebuilt') return null;
+  findStores();
+  const f = netView?.view?.fuel;
+  const n = f?.count;
+  if (!f || !Number.isSafeInteger(n) || n <= 0 || !f.pos || !f.where || f.pos.length < n * 3) return null;
+  if (!fuelBuf || fuelBuf.state.length !== n) fuelBuf = { xy: new Float32Array(n * 2), state: new Uint8Array(n) };
+  const { xy, state } = fuelBuf;
+  for (let i = 0; i < n; i++) {
+    const p = simToField(GAME, f.pos[i * 3], f.pos[i * 3 + 2]);
+    xy[i * 2] = p.x;
+    xy[i * 2 + 1] = p.y;
+    const w = f.where[i];
+    state[i] = w === 0 ? 0 : w === 1 ? 1 : 2;
+  }
+  return { n, xy, state };
 }
 
 /** Reefscape / Crescendo: FRS's own record of our robot, in scene coords + yaw (front = (sin yaw, cos yaw)). */

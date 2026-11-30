@@ -145,3 +145,39 @@ export function drawRobot(ctx: CanvasRenderingContext2D, v: View, pose: Pose, op
   ctx.fill();
   ctx.restore();
 }
+
+/**
+ * Balls (Rebuilt fuel). `xy` is flat [x0, y0, x1, y1, ...] in field meters; `state` (optional)
+ * marks each ball: 0 floor, 1 in the air, anything else not drawn (held / in the hub).
+ */
+export function drawBalls(ctx: CanvasRenderingContext2D, v: View, xy: ArrayLike<number>, count: number, opts: { offset?: number; state?: ArrayLike<number>; stateOffset?: number; radius?: number } = {}) {
+  const off = opts.offset ?? 0, so = opts.stateOffset ?? 0;
+  const r = Math.max(1.2, (opts.radius ?? 0.075) * v.scale);
+  ctx.save();
+  ctx.fillStyle = '#facc15';
+  ctx.strokeStyle = 'rgba(66,32,6,0.85)';
+  ctx.lineWidth = r > 2.5 ? 1 : 0.5;
+  ctx.beginPath();
+  for (let i = 0; i < count; i++) {
+    const s = opts.state ? opts.state[so + i] : 0;
+    if (s !== 0) continue;
+    const { cx, cy } = toCanvas(v, xy[off + i * 2], xy[off + i * 2 + 1]);
+    ctx.moveTo(cx + r, cy);
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  }
+  ctx.fill();
+  if (r > 2) ctx.stroke();
+  // in the air: bigger, see-through, so flights read as arcs above the field
+  if (opts.state) {
+    ctx.fillStyle = 'rgba(253,224,71,0.55)';
+    ctx.beginPath();
+    for (let i = 0; i < count; i++) {
+      if (opts.state[so + i] !== 1) continue;
+      const { cx, cy } = toCanvas(v, xy[off + i * 2], xy[off + i * 2 + 1]);
+      ctx.moveTo(cx + r * 1.6, cy);
+      ctx.arc(cx, cy, r * 1.6, 0, Math.PI * 2);
+    }
+    ctx.fill();
+  }
+  ctx.restore();
+}

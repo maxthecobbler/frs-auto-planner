@@ -105,3 +105,25 @@ real teams' bots), switched off by a feature flag that always returns false. It 
 - Climb (L-stick press) only works in **Teleop** near a chain (`phase === "teleop"`). One tap goes climbing → onstage, +3.
   The trap scores automatically when a trap-capable robot finishes climbing with a note.
 - The intake only grabs a note when the intake side faces it.
+
+## Fuel (Rebuilt, FRS v50, added 2026-11-30)
+Physics runs in a WebAssembly worker, so these were measured by logging the match view every frame.
+- **Where to read them:** the net view's `view.fuel` holds `{count, pos: Float32Array(xyz…), prevPos, rot, radius, where: Uint8Array}`.
+  `where` codes: 0 floor, 1 air, 2 in a robot, 3 in a hub, 4 in an outpost, 6 in a chute. Ball radius is about 0.075 m.
+- **Hopper count:** `robots[].hopperFuel` stays 0 in v50. Count the `where === 2` balls near your robot instead.
+- **Start of match:** 448 balls on the floor in a fixed layout that is symmetric under 180° rotation.
+  Each depot holds 24 (4 × 6), the neutral zone 400 (12 columns, 0.152 m apart), and each outpost 24. Every robot preloads 8.
+- **Rolling:** a near-constant slowdown of about 0.26 m/s². An outtaked ball at 2.0 m/s rolled 6 m to the wall and arrived at about 1.1 m/s.
+  Walls stop balls almost dead.
+- **Shooting:**
+  - About 0.8 s of spin-up, then the robot fires at its roster `shooter.fireRate` (32/s for 2910).
+  - Shots scored from 2.1–4.9 m away inside your own alliance zone; at 1.4 m the robot didn't fire.
+  - Launch is about 6 m/s at roughly 69°, with about 0.95 s of flight.
+  - Balls spend 1.1–1.6 s in the hub, then drop out its far side (blue x = 5.242, height 0.84) at 0.9–1.35 m/s.
+- **Passing:** from the neutral zone (robot at 6.3, 0.9) a shot becomes a pass. Balls landed around (2.2, 3.3) about 1–1.5 s later and then scattered.
+- **Robot roster** (`ALL_TEAMS`): `hopper.capacity`, `intake.mouthHalf`, `intake.rate`, `intake.outtakeSpeed` (3) and `shooter.fireRate`.
+  The intake on 2910 faces the direction you drive with W while on blue.
+- **Pushing balls:** driving 2910 through the neutral-zone pile at about 4 m/s moved 121 balls by more than 0.3 m (median 3 m, farthest 9.5 m).
+  The sim's bumpers carry balls at robot speed, with ball-to-ball bounce set to 0.2 to match.
+- **Intake:** a pass through the pile front first picked up 23 balls at full speed and 18–24 when slow, out of roughly 48 in its path.
+  The sim catches about 45% of the balls that reach the mouth and knocks the rest aside.

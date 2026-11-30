@@ -52,6 +52,21 @@ Each game's palette has the ways that game actually scores (worked out by testin
 
 While FRS auto-aligns, FRS Auto lets go of the sticks (any stick input would cancel the align); the timeline shows these as striped **align** blocks. In Crescendo you can only climb in Teleop, and the trap is scored automatically by climbing with a note, so neither works in Auto.
 
+## Ball simulation (Rebuilt)
+
+With **Balls** ticked under the field, the planner simulates every ball while you scrub or play the
+timeline. It covers the starting layout, the 8 preloaded balls, pickups, shots into the hub, balls
+dropping out of the hub, passes from the neutral zone, outtakes, and balls your bumpers push.
+The timeline shows how many balls you're holding and how many have scored. The numbers were
+measured in FRS, so treat the result as a close estimate, not an exact replay.
+
+Under **Robot & speed limits**, set your robot's **Shooting (balls/s)**, **Hopper (balls)** and
+**Intake (balls/s)**. They start at FRS's own numbers for the picked robot and are saved per robot,
+so every auto that uses that robot picks them up. A Shoot step tells you how long it needs to empty
+the hopper at that rate.
+
+In FRS, the panel's minimap shows the live balls, and the hopper badge counts the balls in your robot.
+
 ## Record an auto in FRS
 
 Instead of drawing a routine, you can drive it yourself and import the recording:

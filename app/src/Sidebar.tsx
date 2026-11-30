@@ -1,8 +1,9 @@
-import { PLANNER_ROBOTS, plannerRobot } from '../../shared/robots';
+import { PLANNER_ROBOTS, ballStats, plannerRobot } from '../../shared/robots';
+import { fuelFrame } from '../../shared/fuel';
 import { ACTIONS, DEFAULT_LAT_ACCEL, DEFAULT_SHOOT_SPEED_PCT, actionLabel, actionTitle, actionTypesFor, buttonIds, buttonLabel, type ActionType, type ButtonId } from '../../shared/routine';
 import { posToS } from '../../shared/path';
-import { useStore, type Tool } from './store';
-import { fmtDeg, useGame, useRoutine, useSchedule } from './useSchedule';
+import { robotKey, useStore, type Tool } from './store';
+import { fmtDeg, useFuelSim, useGame, useRoutine, useSchedule } from './useSchedule';
 
 const num = (v: string, fallback: number) => {
   const n = parseFloat(v);
@@ -167,6 +168,7 @@ export function Inspector() {
           Stop the robot while doing this
         </label>
       )}
+      {a.type === 'shoot' && <ShotTime t0={tm?.t0} duration={a.duration} />}
       {a.type === 'shoot' && !a.stop && (
         <label>
           Drive speed while shooting: {a.speedPct ?? DEFAULT_SHOOT_SPEED_PCT}% of max ({(((a.speedPct ?? DEFAULT_SHOOT_SPEED_PCT) / 100) * r.constraints.maxVel).toFixed(2)} m/s)
@@ -274,6 +276,7 @@ export function ConstraintsPanel() {
         </select>
       </label>}
       {robot && <p className="hint">{robot.team} · {robot.region}</p>}
+      {rebuilt && <BallSettings robotId={robot?.id} />}
       <div className="grid2">
         <label>
           Max speed (m/s)
@@ -310,5 +313,67 @@ export function ConstraintsPanel() {
         Path length {sched.path.length.toFixed(2)} m · driving {sched.driveEnd.toFixed(2)} s · total {sched.total.toFixed(2)} s
       </p>
     </section>
+  );
+}
+
+/** Rebuilt: balls/s, hopper and intake numbers for the picked robot (saved per robot). */
+function BallSettings({ robotId }: { robotId?: number }) {
+  const key = robotKey(robotId);
+  const over = useStore((s) => s.ballOverrides[key]);
+  const setBallStat = useStore((s) => s.setBallStat);
+  const base = ballStats(robotId);
+  const cur = ballStats(robotId, over);
+  const field = (k: 'fireRate' | 'capacity' | 'intakeRate', label: string, title: string, step: number) => (
+    <label title={title}>
+      {label}
+      <input
+        type="number"
+        step={step}
+        min={k === 'capacity' ? 1 : 0.5}
+        value={cur[k]}
+        className={over?.[k] != null ? 'changed' : ''}
+        onChange={(e) => {
+          const v = parseFloat(e.target.value);
+          if (Number.isFinite(v) && v > 0) setBallStat(key, k, v === base[k] ? null : v);
+        }}
+      />
+    </label>
+  );
+  const changed = over && Object.keys(over).length > 0;
+  return (
+    <>
+      <div className="grid2">
+        {field('fireRate', 'Shooting (balls/s)', 'How fast this robot fires once its shooter is spun up', 1)}
+        {field('capacity', 'Hopper (balls)', 'How many balls this robot can hold (8 are preloaded)', 1)}
+        {field('intakeRate', 'Intake (balls/s)', 'How fast the intake can swallow balls', 1)}
+      </div>
+      <p className="hint">
+        {changed ? (
+          <>
+            Your numbers for {robotId ? 'this robot' : 'custom robots'}, used in every auto with it. FRS: {base.fireRate} balls/s, {base.capacity} balls, {base.intakeRate}/s intake.{' '}
+            <button className="link" onClick={() => (['fireRate', 'capacity', 'intakeRate'] as const).forEach((k) => setBallStat(key, k, null))}>
+              Reset
+            </button>
+          </>
+        ) : (
+          <>{robotId ? "This robot's numbers from FRS." : 'Typical numbers; pick a robot for its real ones.'} Change them to match your bot; they're saved per robot.</>
+        )}
+      </p>
+    </>
+  );
+}
+
+/** How long a shot needs to empty the hopper, from the ball simulation. */
+function ShotTime({ t0, duration }: { t0?: number; duration: number }) {
+  const fuel = useFuelSim();
+  if (!fuel || t0 == null) return null;
+  const held = fuel.held[fuelFrame(fuel, t0)];
+  if (!held) return <p className="hint">The simulation has no balls in the hopper here.</p>;
+  const need = 0.8 + held / fuel.fireRate;
+  return (
+    <p className={need > duration + 0.05 ? 'warn' : 'hint'}>
+      ~{held} balls in the hopper here. At {fuel.fireRate} balls/s that takes {need.toFixed(1)} s (incl. 0.8 s spin-up)
+      {need > duration + 0.05 ? `; this shot is only ${duration.toFixed(1)} s, so ${Math.max(0, Math.round(held - Math.max(0, duration - 0.8) * fuel.fireRate))} would stay in the hopper.` : '.'}
+    </p>
   );
 }

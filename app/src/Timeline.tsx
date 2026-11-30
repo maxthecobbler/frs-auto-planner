@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { ACTIONS, actionTitle, buttonLabel, type ButtonId } from '../../shared/routine';
 import { useStore } from './store';
-import { useGame, useRoutine, useSchedule } from './useSchedule';
+import { fuelFrame } from '../../shared/fuel';
+import { useFuelSim, useGame, useRoutine, useSchedule } from './useSchedule';
 
 export function Timeline() {
   const sched = useSchedule();
@@ -14,6 +15,9 @@ export function Timeline() {
   const setPlaying = useStore((s) => s.setPlaying);
   const select = useStore((s) => s.select);
   const bar = useRef<HTMLDivElement>(null);
+  const fuel = useFuelSim();
+  const showFuel = useStore((s) => s.showFuel);
+  const setShowFuel = useStore((s) => s.setShowFuel);
 
   const span = Math.max(AUTO_LENGTH, Math.ceil(sched.total + 0.5));
   const pct = (t: number) => `${(Math.min(t, span) / span) * 100}%`;
@@ -25,7 +29,8 @@ export function Timeline() {
     if (!playing) return;
     let raf = 0;
     let last = performance.now();
-    const end = Math.max(sched.total, 0.1);
+    // with balls shown, keep playing to the end of Auto so you can watch them settle
+    const end = Math.max(fuel ? span : sched.total, 0.1);
     const step = (now: number) => {
       const s = useStore.getState();
       let t = s.previewT + (now - last) / 1000;
@@ -39,7 +44,7 @@ export function Timeline() {
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [playing, sched.total]);
+  }, [playing, sched.total, fuel, span]);
 
   const scrub = (clientX: number) => {
     const b = bar.current!.getBoundingClientRect();
@@ -55,7 +60,7 @@ export function Timeline() {
         <button
           className="play"
           onClick={() => {
-            if (!playing && previewT >= sched.total - 0.01) setPreviewT(0);
+            if (!playing && previewT >= (fuel ? span : sched.total) - 0.01) setPreviewT(0);
             setPlaying(!playing);
           }}
           title="Play / pause (Space)"
@@ -65,6 +70,20 @@ export function Timeline() {
         <span className="tl-time">
           {previewT.toFixed(1)} s / {sched.total.toFixed(1)} s
         </span>
+        {game.id === 'rebuilt' && (
+          <label className="tl-fuel" title="Simulate every ball: pickups, shots, passes and where they roll (measured in FRS)">
+            <input type="checkbox" checked={showFuel} onChange={(e) => setShowFuel(e.target.checked)} /> Balls
+          </label>
+        )}
+        {fuel && (() => {
+          const f = fuelFrame(fuel, previewT);
+          return (
+            <span className="tl-fuel-stats">
+              ● held {fuel.held[f]}/{fuel.capacity} · scored {fuel.scored[f]}
+              {fuel.passed[fuel.frames - 1] > 0 && <> · passed {fuel.passed[f]}</>}
+            </span>
+          );
+        })()}
         {sched.warnings.map((m) => (
           <span key={m} className="warn">
             ⚠ {m}

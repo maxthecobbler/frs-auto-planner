@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { drawField, drawPathLine, drawRobot, fitView, toCanvas, toField, type View } from '../../shared/draw';
+import { drawBalls, drawField, drawPathLine, drawRobot, fitView, toCanvas, toField, type View } from '../../shared/draw';
+import { fuelFrame } from '../../shared/fuel';
 import { nearestOnPath, posToS, sampleAt } from '../../shared/path';
 import { ACTIONS, actionLabel, type ActionType, type Routine } from '../../shared/routine';
 import { referenceAt, type Schedule } from '../../shared/schedule';
 import { useStore } from './store';
-import { useGame, useRoutine, useSchedule } from './useSchedule';
+import { useFuelSim, useGame, useRoutine, useSchedule } from './useSchedule';
 
 const HEADING_KNOB = 0.75; // m from waypoint center
 const HIT = 10; // px
@@ -32,6 +33,7 @@ export function FieldCanvas() {
 
   const routine = useRoutine();
   const sched = useSchedule();
+  const fuel = useFuelSim();
   const game = useGame();
   const tool = useStore((s) => s.tool);
   const selection = useStore((s) => s.selection);
@@ -76,6 +78,12 @@ export function FieldCanvas() {
     ctx.rotate(Math.PI / 2);
     ctx.fillText('RED DRIVER STATION', 0, 0);
     ctx.restore();
+
+    // balls (Rebuilt), where the simulation puts them at the playhead
+    if (fuel) {
+      const f = fuelFrame(fuel, previewT);
+      drawBalls(ctx, view, fuel.xy, fuel.n, { offset: f * fuel.n * 2, state: fuel.state, stateOffset: f * fuel.n });
+    }
 
     // path, colored by stop legs
     drawPathLine(ctx, view, sched.path, 'rgba(250,204,21,0.9)', 3);
@@ -208,7 +216,7 @@ export function FieldCanvas() {
         }
       }
     }
-  }, [size, routine, sched, selection, previewT, hover, tool, game]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [size, routine, sched, fuel, selection, previewT, hover, tool, game]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- interaction ----
   function hitTest(cx: number, cy: number): Hit {

@@ -1,5 +1,5 @@
 import { plannerRobot } from '../shared/robots';
-import { drawField, drawPathLine, drawRobot, fitView, toCanvas } from '../shared/draw';
+import { drawBalls, drawField, drawPathLine, drawRobot, fitView, toCanvas } from '../shared/draw';
 import { buttonIds, gameOf, mirrorRoutine, parseRoutine, type Routine } from '../shared/routine';
 import { samplePath } from '../shared/path';
 import { allianceOfX } from '../shared/field';
@@ -7,7 +7,7 @@ import type { Runner } from './runner';
 import type { Recorder } from './recorder';
 import { store } from './storage';
 import { syncFromPlanner } from './sync';
-import { GAME, readDriverDisplay, readMode, readPhase, robotInfo } from './game';
+import { GAME, readDriverDisplay, readFuel, readMode, readPhase, robotInfo } from './game';
 
 // Fall theme to match FRS's Thanksgiving look: warm browns, cream text, gold accents.
 const CSS = `
@@ -504,6 +504,9 @@ export function mountHud(runner: Runner, recorder: Recorder) {
         path = cachedPath.path;
       }
     }
+    // live balls from FRS (Rebuilt)
+    const fuel = readFuel();
+    if (fuel) drawBalls(ctx, view, fuel.xy, fuel.n, { state: fuel.state });
     if (path) drawPathLine(ctx, view, path, 'rgba(250,204,21,0.8)', 3);
     if (t.trail.length > 1) {
       ctx.strokeStyle = '#22c55e';

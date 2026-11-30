@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { GameId } from '../../shared/field';
+import type { BallStats } from '../../shared/robots';
 import {
   applyAutoHandles,
   blankRoutine,
@@ -27,6 +28,19 @@ interface Persisted {
 }
 
 const KEY = 'frsAutoPlanner:v1';
+/** your own ball numbers per robot (balls/s, hopper size, ...), keyed by robot id or "custom" */
+const BALLS_KEY = 'frsAutoPlanner:ballStats';
+export type BallOverrides = Record<string, Partial<BallStats>>;
+export const robotKey = (id?: number) => (id == null ? 'custom' : String(id));
+
+function loadBalls(): BallOverrides {
+  try {
+    const v = JSON.parse(localStorage.getItem(BALLS_KEY) || '{}');
+    return v && typeof v === 'object' ? v : {};
+  } catch {
+    return {};
+  }
+}
 
 function load(): Persisted {
   try {
@@ -47,6 +61,9 @@ interface State extends Persisted {
   selection: Selection;
   previewT: number;
   playing: boolean;
+  /** Rebuilt: draw the simulated balls */
+  showFuel: boolean;
+  ballOverrides: BallOverrides;
   past: Routine[];
   future: Routine[];
 
@@ -55,6 +72,9 @@ interface State extends Persisted {
   select: (s: Selection) => void;
   setPreviewT: (t: number) => void;
   setPlaying: (p: boolean) => void;
+  setShowFuel: (on: boolean) => void;
+  /** change (or with null, reset to FRS's numbers) one robot's ball settings */
+  setBallStat: (robot: string, key: keyof BallStats, value: number | null) => void;
 
   /** Save an undo point (call once at the start of a drag). */
   checkpoint: () => void;
@@ -105,6 +125,8 @@ export const useStore = create<State>((set, get) => {
     selection: null,
     previewT: 0,
     playing: false,
+    showFuel: true,
+    ballOverrides: loadBalls(),
     past: [],
     future: [],
 
@@ -116,6 +138,21 @@ export const useStore = create<State>((set, get) => {
     select: (selection) => set({ selection }),
     setPreviewT: (previewT) => set({ previewT }),
     setPlaying: (playing) => set({ playing }),
+    setShowFuel: (showFuel) => set({ showFuel }),
+    setBallStat: (robot, key, value) =>
+      set((s) => {
+        const cur = { ...s.ballOverrides[robot] };
+        if (value === null) delete cur[key];
+        else cur[key] = value;
+        const ballOverrides = { ...s.ballOverrides, [robot]: cur };
+        if (!Object.keys(cur).length) delete ballOverrides[robot];
+        try {
+          localStorage.setItem(BALLS_KEY, JSON.stringify(ballOverrides));
+        } catch {
+          /* settings just won't stick */
+        }
+        return { ballOverrides };
+      }),
 
     checkpoint: () => set((s) => ({ past: [...s.past.slice(-60), s.current()], future: [] })),
     undo: () => {

@@ -104,7 +104,7 @@ export function SendToFRS({ onClose }: { onClose: () => void }) {
               <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> include all {routines.length} routines (every game)
             </label>
           </div>
-          <span className="hint">Works without reaching this website, but it carries a snapshot: re-drag it after changes.</span>
+          <span className="hint">Its autos are built in. It still loads the newest panel from this website when it can, and uses its built-in copy only when the website can't be reached. Re-drag it to update its autos, or use ↻ Sync.</span>
         </details>
         <div className="row">
           <button

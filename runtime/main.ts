@@ -6,6 +6,7 @@ import { installPad } from './pad';
 import { Runner } from './runner';
 import { Recorder } from './recorder';
 import { loadRoutines, mountHud } from './hud';
+import { PLANNER_URL, RUNTIME_FILE } from '../shared/config';
 
 interface Api {
   runner: Runner;
@@ -25,6 +26,30 @@ declare global {
 }
 
 const VERSION = __BUILD_ID__;
+const LIVE_URL = PLANNER_URL + RUNTIME_FILE;
+// Read now: currentScript is only set while this file first runs.
+const fromSite = (document.currentScript as HTMLScriptElement | null)?.src?.startsWith(LIVE_URL) ?? false;
+
+/**
+ * Bookmarks with the panel built in (offline bookmark, console script, older bookmarks) would
+ * otherwise stay frozen. Load the newest panel from the website instead, and fall back to this
+ * built-in copy only when the website can't be reached.
+ */
+function loadLatest(embed: unknown): Promise<boolean> {
+  return new Promise((resolve) => {
+    const s = document.createElement('script');
+    const done = (ok: boolean) => {
+      clearTimeout(timer);
+      resolve(ok);
+    };
+    const timer = setTimeout(() => done(false), 4000);
+    window.__FRS_AUTO_EMBED = embed;
+    s.src = LIVE_URL + '?t=' + Date.now();
+    s.onload = () => done(true);
+    s.onerror = () => done(false);
+    document.head.appendChild(s);
+  });
+}
 
 function toast(msg: string) {
   const d = document.createElement('div');
@@ -37,6 +62,13 @@ function toast(msg: string) {
 async function boot() {
   const embed = window.__FRS_AUTO_EMBED;
   delete window.__FRS_AUTO_EMBED;
+
+  if (!fromSite) {
+    if (await loadLatest(embed)) return;
+    // website unreachable: run the built-in copy. If the website copy arrives late, it is a
+    // different build and replaces this one below.
+    delete window.__FRS_AUTO_EMBED;
+  }
 
   const existing = window.__FRS_AUTO;
   if (existing && existing.version !== VERSION) {

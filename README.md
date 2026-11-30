@@ -32,7 +32,7 @@ npm run dev        # builds the runtime, then serves the app at http://localhost
 4. The first time in each game: open **Setup & calibration**, drive to open space, and click **Calibrate**.
 5. Pick your routine and click **Arm for Auto** before the match starts. The routine runs when Auto begins and the panel re-arms itself for the next match. In Singleplayer you can press **R** to restart and run it again.
 
-No internet, or want a frozen copy? Send to FRS also has an **offline bookmark** with the code and your autos built in (it doesn't update itself). **Load routine** (paste JSON) and **Copy console script** still work too.
+No internet? Send to FRS also has an **offline bookmark** with the panel and your autos built in. When the website is reachable it still loads the newest panel (with its built-in autos); the built-in panel is only used offline. **Load routine** (paste JSON) and **Copy console script** still work too.
 
 Taking over: press any key (Esc works) or touch a real controller, and the runtime lets go instantly.
 

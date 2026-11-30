@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { GameId } from '../../shared/field';
-import type { BallStats } from '../../shared/robots';
+import type { BallStatKey, BallStats } from '../../shared/robots';
 import {
   applyAutoHandles,
   blankRoutine,
@@ -74,7 +74,7 @@ interface State extends Persisted {
   setPlaying: (p: boolean) => void;
   setShowFuel: (on: boolean) => void;
   /** change (or with null, reset to FRS's numbers) one robot's ball settings */
-  setBallStat: (robot: string, key: keyof BallStats, value: number | null) => void;
+  setBallStat: (robot: string, key: BallStatKey, value: number | null) => void;
 
   /** Save an undo point (call once at the start of a drag). */
   checkpoint: () => void;

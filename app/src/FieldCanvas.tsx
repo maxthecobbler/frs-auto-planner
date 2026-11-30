@@ -5,7 +5,8 @@ import { nearestOnPath, posToS, sampleAt } from '../../shared/path';
 import { ACTIONS, actionLabel, type ActionType, type Routine } from '../../shared/routine';
 import { referenceAt, type Schedule } from '../../shared/schedule';
 import { useStore } from './store';
-import { useFuelSim, useGame, useRoutine, useSchedule } from './useSchedule';
+import { firstIntakeTime, useBallStats, useFuelSim, useGame, useRoutine, useSchedule } from './useSchedule';
+import { expansionAt } from '../../shared/robots';
 
 const HEADING_KNOB = 0.75; // m from waypoint center
 const HIT = 10; // px
@@ -34,6 +35,7 @@ export function FieldCanvas() {
   const routine = useRoutine();
   const sched = useSchedule();
   const fuel = useFuelSim();
+  const stats = useBallStats();
   const game = useGame();
   const tool = useStore((s) => s.tool);
   const selection = useStore((s) => s.selection);
@@ -106,9 +108,17 @@ export function FieldCanvas() {
 
     const wps = routine.waypoints;
     // heading ghosts
-    wps.forEach((w) => {
+    // (hoppers that slide out at the start are out by the second waypoint)
+    const ghostExpand = stats?.expandOn === 'start' ? stats.expand : 0;
+    wps.forEach((w, i) => {
       if (w.heading === null) return;
-      drawRobot(ctx, view, { x: w.x, y: w.y, heading: w.heading }, { size: game.robotSize, stroke: 'rgba(148,163,184,0.7)', fill: 'rgba(148,163,184,0.08)' });
+      drawRobot(ctx, view, { x: w.x, y: w.y, heading: w.heading }, {
+        size: game.robotSize,
+        stroke: 'rgba(148,163,184,0.7)',
+        fill: 'rgba(148,163,184,0.08)',
+        expand: i > 0 ? ghostExpand : 0,
+        expandHalf: stats?.intakeHalf,
+      });
     });
 
     // handles for the selected waypoint
@@ -194,7 +204,8 @@ export function FieldCanvas() {
     // preview robot
     if (sched.path.samples.length) {
       const ref = referenceAt(sched, previewT);
-      drawRobot(ctx, view, ref.pose, { size: game.robotSize, stroke: '#facc15', fill: 'rgba(250,204,21,0.3)' });
+      const expand = stats ? expansionAt(stats, previewT, firstIntakeTime(sched, game)) : 0;
+      drawRobot(ctx, view, ref.pose, { size: game.robotSize, stroke: '#facc15', fill: 'rgba(250,204,21,0.3)', expand, expandHalf: stats?.intakeHalf });
     }
 
     // tool hint near cursor
@@ -216,7 +227,7 @@ export function FieldCanvas() {
         }
       }
     }
-  }, [size, routine, sched, fuel, selection, previewT, hover, tool, game]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [size, routine, sched, fuel, stats, selection, previewT, hover, tool, game]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- interaction ----
   function hitTest(cx: number, cy: number): Hit {

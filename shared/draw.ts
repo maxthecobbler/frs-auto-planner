@@ -123,7 +123,12 @@ export function drawPathLine(ctx: CanvasRenderingContext2D, v: View, path: Sampl
 }
 
 /** Robot footprint with a front marker (front = direction of `heading`). */
-export function drawRobot(ctx: CanvasRenderingContext2D, v: View, pose: Pose, opts: { size?: number; fill?: string; stroke?: string; alpha?: number } = {}) {
+export function drawRobot(
+  ctx: CanvasRenderingContext2D,
+  v: View,
+  pose: Pose,
+  opts: { size?: number; fill?: string; stroke?: string; alpha?: number; expand?: number; expandHalf?: number } = {},
+) {
   const size = (opts.size ?? 0.9) * v.scale;
   const { cx, cy } = toCanvas(v, pose.x, pose.y);
   ctx.save();
@@ -135,6 +140,15 @@ export function drawRobot(ctx: CanvasRenderingContext2D, v: View, pose: Pose, op
   ctx.lineWidth = 2;
   ctx.fillRect(-size / 2, -size / 2, size, size);
   ctx.strokeRect(-size / 2, -size / 2, size, size);
+  // hopper / intake slid out past the front bumper
+  if (opts.expand && opts.expand > 0.005) {
+    const ex = opts.expand * v.scale;
+    const eh = Math.min(size / 2, (opts.expandHalf ?? 0.32) * v.scale);
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(size / 2, -eh, ex, eh * 2);
+    ctx.strokeRect(size / 2, -eh, ex, eh * 2);
+    ctx.lineWidth = 2;
+  }
   // front triangle
   ctx.fillStyle = opts.stroke ?? '#facc15';
   ctx.beginPath();

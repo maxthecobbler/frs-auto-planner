@@ -127,3 +127,13 @@ Physics runs in a WebAssembly worker, so these were measured by logging the matc
   The sim's bumpers carry balls at robot speed, with ball-to-ball bounce set to 0.2 to match.
 - **Intake:** a pass through the pile front first picked up 23 balls at full speed and 18–24 when slow, out of roughly 48 in its path.
   The sim catches about 45% of the balls that reach the mouth and knocks the rest aside.
+- **Hopper expansion** (measured on all 24 robots from their 3D models, Nov 30 2026):
+  - The roster's `hopper.slide` names the sliding part (`part:<name>` in the robot model) and its `travel`; the measured slide matched `travel` on every robot.
+  - On a match (re)start the part starts moving 0.07–0.4 s in and is fully out 0.2–0.4 s later.
+  - 9785 and 6329 stay in until the intake first runs, then stay out. 5000's `deploy` slide is 2 mm (no expansion).
+  - How far the robot then sticks out past its own bumper, in m:
+    118 0.266, 254 0.230 (also 25401), 971 0.246, 1114 0.216, 1323 0.232, 1360 0.252, 1678 0.257, 1690 0.219, 1706 0.256,
+    1833 0.227, 2056 0.202, 2481 0.522, 2910 0.245, 4414 0.205, 4946 0.253, 5460 0.290, 6329 0.248, 7558 0.204, 7769 0.216,
+    9496 0.292, 9785 0.267, 60026 (shown as 9999) 0.236.
+  - Selecting a robot from code: the game store with `setTeam`, `startMatch`, `restartMatch` and `quitToTitle`. Setting the team changes the player's saved pick, so set it back afterwards.
+- **New robots in v50:** 118 Artemis, 5460 HELIOS, 9496 Matterhorn, and 25401 (254 Overload without the net, 50-ball hopper). 1323's robot is now "ETR 22".

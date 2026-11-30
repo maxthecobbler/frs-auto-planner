@@ -1,4 +1,4 @@
-import { PLANNER_ROBOTS, ballStats, plannerRobot } from '../../shared/robots';
+import { BALL_STAT_KEYS, PLANNER_ROBOTS, ballStats, plannerRobot, type BallStatKey } from '../../shared/robots';
 import { fuelFrame } from '../../shared/fuel';
 import { ACTIONS, DEFAULT_LAT_ACCEL, DEFAULT_SHOOT_SPEED_PCT, actionLabel, actionTitle, actionTypesFor, buttonIds, buttonLabel, type ActionType, type ButtonId } from '../../shared/routine';
 import { posToS } from '../../shared/path';
@@ -323,22 +323,27 @@ function BallSettings({ robotId }: { robotId?: number }) {
   const setBallStat = useStore((s) => s.setBallStat);
   const base = ballStats(robotId);
   const cur = ballStats(robotId, over);
-  const field = (k: 'fireRate' | 'capacity' | 'intakeRate', label: string, title: string, step: number) => (
+  const field = (k: BallStatKey, label: string, title: string, step: number) => (
     <label title={title}>
       {label}
       <input
         type="number"
         step={step}
-        min={k === 'capacity' ? 1 : 0.5}
+        min={k === 'capacity' ? 1 : k === 'expand' ? 0 : 0.5}
+        max={k === 'expand' ? 1.5 : undefined}
         value={cur[k]}
         className={over?.[k] != null ? 'changed' : ''}
         onChange={(e) => {
           const v = parseFloat(e.target.value);
-          if (Number.isFinite(v) && v > 0) setBallStat(key, k, v === base[k] ? null : v);
+          if (Number.isFinite(v) && (v > 0 || (k === 'expand' && v === 0))) setBallStat(key, k, v === base[k] ? null : v);
         }}
       />
     </label>
   );
+  const when =
+    cur.expand <= 0 ? "This robot's hopper doesn't slide out." :
+    cur.expandOn === 'intake' ? 'Slides out the first time the intake runs, then stays out.' :
+    'Slides out in the first 0.4 s of the match.';
   const changed = over && Object.keys(over).length > 0;
   return (
     <>
@@ -346,12 +351,14 @@ function BallSettings({ robotId }: { robotId?: number }) {
         {field('fireRate', 'Shooting (balls/s)', 'How fast this robot fires once its shooter is spun up', 1)}
         {field('capacity', 'Hopper (balls)', 'How many balls this robot can hold (8 are preloaded)', 1)}
         {field('intakeRate', 'Intake (balls/s)', 'How fast the intake can swallow balls', 1)}
+        {field('expand', 'Hopper expands (m)', 'How far the intake side sticks out past the front bumper once the hopper slides out', 0.01)}
       </div>
+      <p className="hint">Hopper: {when} The field shows it on the robot's front.</p>
       <p className="hint">
         {changed ? (
           <>
-            Your numbers for {robotId ? 'this robot' : 'custom robots'}, used in every auto with it. FRS: {base.fireRate} balls/s, {base.capacity} balls, {base.intakeRate}/s intake.{' '}
-            <button className="link" onClick={() => (['fireRate', 'capacity', 'intakeRate'] as const).forEach((k) => setBallStat(key, k, null))}>
+            Your numbers for {robotId ? 'this robot' : 'custom robots'}, used in every auto with it. FRS: {base.fireRate} balls/s, {base.capacity} balls, {base.intakeRate}/s intake, expands {base.expand} m.{' '}
+            <button className="link" onClick={() => BALL_STAT_KEYS.forEach((k) => setBallStat(key, k, null))}>
               Reset
             </button>
           </>

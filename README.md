@@ -65,6 +65,11 @@ Under **Robot & speed limits**, set your robot's **Shooting (balls/s)**, **Hoppe
 so every auto that uses that robot picks them up. A Shoot step tells you how long it needs to empty
 the hopper at that rate.
 
+**Hopper expands (m)** is how far the robot's intake side sticks out past its front bumper once its
+hopper slides out. The field draws it on the robot's front. Most robots slide out in the first 0.4 s
+of the match; 9785 and 6329 wait until the intake first runs, and 5000 doesn't expand. The numbers
+were measured on each robot in FRS.
+
 In FRS, the panel's minimap shows the live balls.
 
 ## Record an auto in FRS

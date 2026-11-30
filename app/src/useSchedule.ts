@@ -3,6 +3,7 @@ import { simulateFuel, type FuelSim } from '../../shared/fuel';
 import { buildSchedule, type Schedule } from '../../shared/schedule';
 import { robotKey, useStore } from './store';
 import { gameOf, type Routine } from '../../shared/routine';
+import { ballStats, type BallStats } from '../../shared/robots';
 import type { GameDef } from '../../shared/field';
 
 export function useRoutine(): Routine {
@@ -11,6 +12,20 @@ export function useRoutine(): Routine {
 
 export function useGame(): GameDef {
   return gameOf(useRoutine());
+}
+
+/** Rebuilt: the current auto's robot numbers with the user's per-robot changes (null in other games). */
+export function useBallStats(): BallStats | null {
+  const r = useRoutine();
+  const over = useStore((s) => s.ballOverrides[robotKey(r.robotId)]);
+  return useMemo(() => (gameOf(r).id === 'rebuilt' ? ballStats(r.robotId, over) : null), [r, over]);
+}
+
+/** When the auto first runs the intake (null if it never does). */
+export function firstIntakeTime(sched: Schedule, game: GameDef): number | null {
+  let t: number | null = null;
+  for (const sp of sched.spans) if (sp.button === game.roles.intake && (t === null || sp.t0 < t)) t = sp.t0;
+  return t;
 }
 
 export function useSchedule(): Schedule {

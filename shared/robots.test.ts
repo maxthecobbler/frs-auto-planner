@@ -39,3 +39,13 @@ describe('hopper expansion', () => {
     expect(expansionAt(s, 1, null)).toBe(0.2);
   });
 });
+
+describe('measured acceleration', () => {
+  it('uses what FRS robots actually reach, not the roster number', () => {
+    expect(plannerRobot(2910)?.maxAccel).toBe(6.2);
+    for (const r of PLANNER_ROBOTS) {
+      expect(r.maxAccel).toBeGreaterThanOrEqual(5.5);
+      expect(r.maxAccel).toBeLessThanOrEqual(8.5);
+    }
+  });
+});

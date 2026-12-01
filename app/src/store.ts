@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { GameId } from '../../shared/field';
-import type { BallStatKey, BallStats } from '../../shared/robots';
+import { OLD_ROBOT_ACCEL, plannerRobot, type BallStatKey, type BallStats } from '../../shared/robots';
 import {
   applyAutoHandles,
   blankRoutine,
@@ -42,12 +42,20 @@ function loadBalls(): BallOverrides {
   }
 }
 
+/** Autos still using a robot's old, too-high acceleration get the one measured in FRS. */
+export function refreshRobotAccel(r: Routine): Routine {
+  const robot = plannerRobot(r.robotId);
+  const old = r.robotId != null ? OLD_ROBOT_ACCEL[r.robotId] : undefined;
+  if (!robot || old === undefined || r.constraints.maxAccel !== old || old === robot.maxAccel) return r;
+  return { ...r, constraints: { ...r.constraints, maxAccel: robot.maxAccel } };
+}
+
 function load(): Persisted {
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const p = JSON.parse(raw) as Persisted;
-      if (p.routines?.length) return { routines: p.routines, currentId: p.routines.some((r) => r.id === p.currentId) ? p.currentId : p.routines[0].id };
+      if (p.routines?.length) return { routines: p.routines.map(refreshRobotAccel), currentId: p.routines.some((r) => r.id === p.currentId) ? p.currentId : p.routines[0].id };
     }
   } catch {
     /* fall through to demo */
@@ -279,7 +287,7 @@ export const useStore = create<State>((set, get) => {
       if (!rs.length) return;
       set((s) => {
         const map = new Map(s.routines.map((r) => [r.id, r]));
-        for (const r of rs) map.set(r.id, r);
+        for (const r of rs) map.set(r.id, refreshRobotAccel(r));
         return { routines: [...map.values()], currentId: rs[rs.length - 1].id, selection: null, past: [], future: [] };
       });
     },

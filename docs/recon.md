@@ -137,3 +137,8 @@ Physics runs in a WebAssembly worker, so these were measured by logging the matc
     9496 0.292, 9785 0.267, 60026 (shown as 9999) 0.236.
   - Selecting a robot from code: the game store with `setTeam`, `startMatch`, `restartMatch` and `quitToTitle`. Setting the team changes the player's saved pick, so set it back afterwards.
 - **New robots in v50:** 118 Artemis, 5460 HELIOS, 9496 Matterhorn, and 25401 (254 Overload without the net, 50-ball hopper). 1323's robot is now "ETR 22".
+- **Drive speed** (measured on all 24 robots with a full virtual stick from a standstill, Nov 30 2026):
+  - Top speed matches the roster's `drive.feel.maxSpeed` (2910 5.12, 1690 4.42, 4414 4.32, 1360 4.96 m/s), and turn rate matches `feel.turnRate × 0.45` (2910 5.04, 4414 4.72, 9496 4.24 rad/s).
+  - Acceleration does not match `feel.accel` (8–12). Every robot reaches top speed in about 0.9–1 s; a constant-acceleration fit gives 5.8–8.2 m/s² (most 6–7). Braking from full speed takes about 0.85 s (about 6 m/s²).
+  - The keyboard gives the same curve as a controller.
+  - Driving +x from the blue start goes under the trench: 1114, 2481, 4946, 6329, 9785 and 60026 are too tall and stop after about 0.6 m. Their acceleration came from a diagonal run across the alliance zone instead.

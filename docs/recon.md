@@ -142,3 +142,9 @@ Physics runs in a WebAssembly worker, so these were measured by logging the matc
   - Acceleration does not match `feel.accel` (8–12). Every robot reaches top speed in about 0.9–1 s; a constant-acceleration fit gives 5.8–8.2 m/s² (most 6–7). Braking from full speed takes about 0.85 s (about 6 m/s²).
   - The keyboard gives the same curve as a controller.
   - Driving +x from the blue start goes under the trench: 1114, 2481, 4946, 6329, 9785 and 60026 are too tall and stop after about 0.6 m. Their acceleration came from a diagonal run across the alliance zone instead.
+- **Hidden robots:** the robot module exports `ALL_TEAMS` (24), `TEAMS` (the 23 in the menu), `LIVE_ROSTER` (23) and `RANKED_ROSTER` (15).
+  - `TEAMS` is `ALL_TEAMS` filtered to a hard-coded list of 23 numbers, plus numbers in the `REBUILT_SHOW` env setting or the `isDevRobot` list, and those extras only on development hosts (`dev.*`, localhost, LAN addresses, `*.local`). Both extra lists are empty on the live site.
+  - The only hidden robot now is 25401, shown as "254 no net": 254 with a smoked solid top instead of the net, a 50-ball hopper (72 with the net, which lets balls pile to 0.74 m), and different skins. Everything else matches 254.
+  - A separate list for a `hopper` test branch has 20 robots (no 118, 9496, 5460).
+  - Starting one: the game store's `setTeam(25401)` then `startMatch()` from the title screen works in Singleplayer; `restartMatch` keeps it. `setTeam` changes the saved pick, so the panel puts the old pick back when the match ends.
+

@@ -153,13 +153,15 @@ let teamDefs: Any[] | null = null; // robot definitions (number, intake.side, ..
 
 interface TeamProfile {
   number: number;
-  shownAs?: { number: number };
+  shownAs?: { number?: number; version?: string; label?: string };
   robotName: string;
   name: string;
   region: string;
   drive?: { feel?: { maxSpeed: number; turnRate: number } };
 }
 let roster: TeamProfile[] | null = null;
+/** the robots FRS's menu offers (its `TEAMS`); anything else in the roster is hidden */
+let menuTeams: TeamProfile[] | null = null;
 
 function findStores() {
   if (!modules || performance.now() - storesScanAt < 2000) return;
@@ -182,7 +184,10 @@ function findStores() {
         continue;
       }
       if (!v) continue;
-      if (!roster && k === 'ALL_TEAMS' && Array.isArray(v) && v.some(team => team?.hopper && typeof team.robotName === 'string')) roster = v;
+      if (!roster && k === 'ALL_TEAMS' && Array.isArray(v) && v.some(team => team?.hopper && typeof team.robotName === 'string')) {
+        roster = v;
+        if (Array.isArray(e.TEAMS)) menuTeams = e.TEAMS;
+      }
       if (typeof v === 'function' && typeof v.getState === 'function') {
         let st: Any;
         try {
@@ -293,6 +298,83 @@ export function robotInfo(): { count: number; name: string | null } {
   // re-checked periodically: in multiplayer, which robot is ours comes from the network view
   if (!robot || !attachedToScene(robot) || performance.now() - robotScanAt > 2000) scanRobots();
   return { count: robotCount, name: robot ? robot.name : null };
+}
+
+// ---------- hidden robots ----------
+
+export interface HiddenRobot {
+  number: number;
+  /** how FRS labels it in a match, e.g. "254 no net" */
+  label: string;
+  name: string;
+}
+
+/**
+ * Robots in FRS's roster that its menu doesn't offer. FRS only lists them on its own development
+ * sites (see docs/recon.md); the game itself runs them fine.
+ */
+export function hiddenRobots(): HiddenRobot[] {
+  findStores();
+  if (!roster || !menuTeams) return [];
+  const offered = new Set(menuTeams.map((t) => t.number));
+  return roster
+    .filter((t) => !offered.has(t.number))
+    .map((t) => {
+      const s = t.shownAs;
+      const label = s?.label ?? (s ? `${s.number ?? t.number}${s.version ? ' ' + s.version : ''}` : String(t.number));
+      return { number: t.number, label, name: t.robotName };
+    });
+}
+
+/** Can we start a Singleplayer match with a hidden robot right now? null = yes, else why not. */
+export function hiddenRobotBlocker(): string | null {
+  const g = gameState();
+  if (!g || typeof g.setTeam !== 'function' || typeof g.startMatch !== 'function') return "Couldn't find FRS's match controls (FRS may have updated).";
+  const net = netState();
+  if (g.online === true || g.queuePlay || net?.room || net?.ranked || net?.spectating) return 'Singleplayer only: leave the online room first.';
+  if (g.screen !== 'title' && g.screen !== 'match') return 'Go to the main menu or a Singleplayer match first.';
+  return null;
+}
+
+let restoreTeam: (() => void) | null = null;
+
+/**
+ * Start a Singleplayer match with a hidden robot. Your normal robot pick comes back when you
+ * leave the match, so the menu and your next normal match use it again (R restarts keep the
+ * hidden robot).
+ */
+export async function playHiddenRobot(team: number): Promise<string | null> {
+  const why = hiddenRobotBlocker();
+  if (why) return why;
+  if (!hiddenRobots().some((r) => r.number === team)) return 'That robot is not in this version of FRS.';
+  const store = gameStore;
+  let g = store.getState();
+  const original = restoreTeam ? null : g.team;
+  if (g.screen !== 'title') {
+    g.quitToTitle?.();
+    await new Promise((r) => setTimeout(r, 800));
+    g = store.getState();
+    if (g.screen !== 'title') return "Couldn't get back to the main menu.";
+  }
+  g.setTeam(team);
+  g.startMatch();
+  if (original != null && typeof store.subscribe === 'function') {
+    let started = false;
+    const unsub = store.subscribe((st: Any) => {
+      if (st.screen === 'match') started = true;
+      else if (started && st.screen === 'title') restoreTeam?.();
+    });
+    restoreTeam = () => {
+      restoreTeam = null;
+      unsub();
+      try {
+        if (store.getState().team !== original) store.getState().setTeam(original);
+      } catch {
+        /* the menu just keeps the hidden robot selected */
+      }
+    };
+  }
+  return null;
 }
 
 /** Both singleplayer and multiplayer publish a robot snapshot in the match view. */

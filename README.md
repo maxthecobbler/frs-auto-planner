@@ -38,6 +38,10 @@ Taking over: press any key (Esc works) or touch a real controller, and the runti
 
 **Is the panel up to date?** The panel shows its version next to its title (like `v33`), and the planner's Send to FRS window shows the newest one. If they differ, click the bookmark again.
 
+### Hidden robots (Rebuilt)
+
+FRS's code has robots its menu doesn't offer yet, like **254 no net** (Overload with a solid top instead of the net, and a 50-ball hopper). FRS only lists them on its own development sites. The panel's **Hidden robots** section lists them and **Play** starts a Singleplayer match with one. Press R to restart as usual; your normal robot comes back when you leave the match. They're unreleased, so FRS may change or remove them, and the button is off in Multiplayer, Ranked and online rooms.
+
 ## Alliance partners
 
 Make an auto for each partner robot (**New auto**, pick its robot), then open your own auto and choose them under **Alliance partners**. Their paths show dashed in blue and pink, their robots play along on the timeline, and each one waits where its auto ends. A red **!** on the field marks each spot where two robots would touch at the same moment, using each robot's size and its expanded hopper. Click a line in the panel to jump to that moment. Partners only matter in the planner; the bookmark runs just your own auto.

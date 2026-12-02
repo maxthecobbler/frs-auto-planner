@@ -7,7 +7,7 @@ import type { Runner } from './runner';
 import type { Recorder } from './recorder';
 import { store } from './storage';
 import { syncFromPlanner } from './sync';
-import { GAME, readDriverDisplay, readFuel, readMode, readPhase, robotInfo } from './game';
+import { GAME, hiddenRobotBlocker, hiddenRobots, playHiddenRobot, readDriverDisplay, readFuel, readMode, readPhase, robotInfo } from './game';
 
 declare const __BUILD_VERSION__: string;
 
@@ -100,6 +100,11 @@ export function mountHud(runner: Runner, recorder: Recorder) {
           </div>
           <div class="row"><button class="b" data-rec-add>Add to my autos</button></div>
         </div>
+      </details>
+      <details data-hidden-robots hidden><summary>Hidden robots</summary>
+        <div class="muted" style="margin-top:6px">Robots in FRS's code that its menu doesn't offer yet. They're unreleased, so they may change or have bugs. Singleplayer only.</div>
+        <div class="row" style="margin-top:6px"><select data-hidden-pick></select><button class="b go" data-hidden-play style="flex:none;padding:6px 12px">Play</button></div>
+        <div class="muted" data-hidden-msg>Starts a Singleplayer match with it. Press R to restart as usual; your normal robot comes back when you leave the match.</div>
       </details>
       <details data-load><summary>Load routine</summary>
         <div style="margin-top:6px"><textarea data-json placeholder="Paste a routine from the FRS Auto planner (Copy routine)…"></textarea></div>
@@ -481,7 +486,42 @@ export function mountHud(runner: Runner, recorder: Recorder) {
     owner = 'recorder';
     render();
   };
+  // hidden robots (unreleased robots in FRS's roster)
+  const hiddenBox = $<HTMLDetailsElement>('[data-hidden-robots]');
+  const hiddenPick = $<HTMLSelectElement>('[data-hidden-pick]');
+  const hiddenPlay = $<HTMLButtonElement>('[data-hidden-play]');
+  const hiddenMsg = $<HTMLDivElement>('[data-hidden-msg]');
+  let hiddenKey = '';
+  const updateHidden = () => {
+    const list = hiddenRobots();
+    const key = list.map((r) => r.number).join(',');
+    if (key !== hiddenKey) {
+      hiddenKey = key;
+      hiddenPick.innerHTML = list.map((r) => `<option value="${r.number}">${escapeHtml(r.label)} · ${escapeHtml(r.name)}</option>`).join('');
+    }
+    hiddenBox.hidden = list.length === 0;
+    if (!list.length) return;
+    const why = hiddenRobotBlocker();
+    hiddenPlay.disabled = !!why;
+    hiddenPlay.title = why ?? 'Start a Singleplayer match with this robot';
+  };
+  hiddenPlay.addEventListener('click', async () => {
+    hiddenPlay.disabled = true;
+    const err = await playHiddenRobot(Number(hiddenPick.value));
+    hiddenMsg.textContent = err ?? 'Match started. Press R to restart; your normal robot comes back when you leave the match.';
+    hiddenMsg.style.color = err ? '#fca5a5' : '';
+  });
+  let hiddenAt = 0;
+
   const iv = setInterval(() => {
+    if (performance.now() - hiddenAt > 1000) {
+      hiddenAt = performance.now();
+      try {
+        updateHidden();
+      } catch {
+        /* ignore */
+      }
+    }
     try {
       render();
     } catch {

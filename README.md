@@ -36,6 +36,12 @@ No internet? Send to FRS also has an **offline bookmark** with the panel and you
 
 Taking over: press any key (Esc works) or touch a real controller, and the runtime lets go instantly.
 
+**Is the panel up to date?** The panel shows its version next to its title (like `v33`), and the planner's Send to FRS window shows the newest one. If they differ, click the bookmark again.
+
+## Alliance partners
+
+Make an auto for each partner robot (**New auto**, pick its robot), then open your own auto and choose them under **Alliance partners**. Their paths show dashed in blue and pink, their robots play along on the timeline, and each one waits where its auto ends. A red **!** on the field marks each spot where two robots would touch at the same moment, using each robot's size and its expanded hopper. Click a line in the panel to jump to that moment. Partners only matter in the planner; the bookmark runs just your own auto.
+
 ## Scoring actions per game
 
 Each game's palette has the ways that game actually scores (worked out by testing in FRS):
@@ -106,6 +112,7 @@ Crescendo's **first-person** camera drives robot-relative. FRS Auto detects the 
 
 ## Notes
 
+- Robots speed up along the curve measured in FRS: hard off the line (about 1.5× the robot's acceleration setting), easing off near top speed. Braking uses the acceleration setting.
 - The routine follows the path by time. If the robot falls behind at a stop or at the end of the path, the clock waits up to 1 s for it to catch up.
 - Button mapping defaults to FRS's controller layout. If you rebind controls in FRS, change the pad numbers under *Setup & calibration*.
 - Recon details (scene coordinates, input mapping, match phases) are in `docs/recon.md`. If an FRS update breaks auto, start there. Robot front axis was verified on 2910's robot. If another robot's front looks backwards, change **Robot front axis** in the panel.

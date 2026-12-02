@@ -119,3 +119,10 @@ button:disabled { opacity: .5; cursor: default; }
 
 input.changed { border-color: #facc15; }
 button.link { background: none; border: 0; padding: 0; color: #facc15; text-decoration: underline; cursor: pointer; font: inherit; }
+label.partner { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 2px 6px; }
+label.partner select { grid-column: 1 / -1; }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
+ul.clashes { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 12px; }
+ul.clashes li { cursor: pointer; padding: 4px 6px; border-radius: 6px; background: rgba(239, 68, 68, 0.12); color: #fca5a5; }
+ul.clashes li:hover { background: rgba(239, 68, 68, 0.22); }
+p.ok { margin: 0; font-size: 12px; }

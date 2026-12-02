@@ -5,7 +5,8 @@ import { nearestOnPath, posToS, sampleAt } from '../../shared/path';
 import { ACTIONS, actionLabel, type ActionType, type Routine } from '../../shared/routine';
 import { referenceAt, type Schedule } from '../../shared/schedule';
 import { useStore } from './store';
-import { firstIntakeTime, useBallStats, useFuelSim, useGame, useRoutine, useSchedule } from './useSchedule';
+import { firstIntakeTime, useBallStats, useFuelSim, useGame, usePartners, useRoutine, useSchedule } from './useSchedule';
+import { poseAt } from '../../shared/partners';
 import { expansionAt } from '../../shared/robots';
 
 const HEADING_KNOB = 0.75; // m from waypoint center
@@ -36,6 +37,7 @@ export function FieldCanvas() {
   const sched = useSchedule();
   const fuel = useFuelSim();
   const stats = useBallStats();
+  const { partners, clashes } = usePartners();
   const game = useGame();
   const tool = useStore((s) => s.tool);
   const selection = useStore((s) => s.selection);
@@ -85,6 +87,14 @@ export function FieldCanvas() {
     if (fuel) {
       const f = fuelFrame(fuel, previewT);
       drawBalls(ctx, view, fuel.xy, fuel.n, { offset: f * fuel.n * 2, state: fuel.state, stateOffset: f * fuel.n });
+    }
+
+    // alliance partners' paths, dashed in their colors
+    for (const p of partners) {
+      ctx.save();
+      ctx.setLineDash([7, 6]);
+      drawPathLine(ctx, view, p.sched.path, p.color, 2);
+      ctx.restore();
     }
 
     // path, colored by stop legs
@@ -207,6 +217,36 @@ export function FieldCanvas() {
       drawRobot(ctx, view, ref.pose, { size: game.robotSize, stroke: '#facc15', fill: 'rgba(250,204,21,0.3)', expand });
     }
 
+    // partner robots at the playhead, then the spots where robots would hit
+    for (const p of partners) {
+      const pose = poseAt(p.robot, previewT);
+      if (!pose) continue;
+      drawRobot(ctx, view, pose, { size: game.robotSize, stroke: p.color, fill: p.color + '40', expand: p.robot.expandAt(previewT) });
+      const c = toCanvas(view, pose.x, pose.y);
+      ctx.font = '600 11px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.fillStyle = p.color;
+      ctx.fillText(p.routine.name, c.cx, c.cy - (game.robotSize / 2) * view.scale - 4);
+      ctx.textBaseline = 'middle';
+    }
+    for (const k of clashes) {
+      const c = toCanvas(view, k.x, k.y);
+      const now = previewT >= k.t0 - 0.05 && previewT <= k.t1 + 0.05;
+      ctx.strokeStyle = '#ef4444';
+      ctx.fillStyle = now ? 'rgba(239,68,68,0.45)' : 'rgba(239,68,68,0.15)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(c.cx, c.cy, Math.max(10, 0.5 * view.scale), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.font = '700 13px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('!', c.cx, c.cy + 0.5);
+    }
+
     // tool hint near cursor
     if (hover && tool !== 'select') {
       const c = toCanvas(view, hover.x, hover.y);
@@ -226,7 +266,7 @@ export function FieldCanvas() {
         }
       }
     }
-  }, [size, routine, sched, fuel, stats, selection, previewT, hover, tool, game]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [size, routine, sched, fuel, stats, partners, clashes, selection, previewT, hover, tool, game]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- interaction ----
   function hitTest(cx: number, cy: number): Hit {

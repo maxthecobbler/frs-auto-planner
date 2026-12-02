@@ -3,7 +3,7 @@ import { fuelFrame } from '../../shared/fuel';
 import { ACTIONS, DEFAULT_LAT_ACCEL, DEFAULT_SHOOT_SPEED_PCT, actionLabel, actionTitle, actionTypesFor, buttonIds, buttonLabel, type ActionType, type ButtonId } from '../../shared/routine';
 import { posToS } from '../../shared/path';
 import { robotKey, useStore, type Tool } from './store';
-import { fmtDeg, useFuelSim, useGame, useRoutine, useSchedule } from './useSchedule';
+import { fmtDeg, PARTNER_COLORS, useFuelSim, useGame, usePartners, useRoutine, useSchedule } from './useSchedule';
 
 const num = (v: string, fallback: number) => {
   const n = parseFloat(v);
@@ -312,6 +312,66 @@ export function ConstraintsPanel() {
         <br />
         Path length {sched.path.length.toFixed(2)} m · driving {sched.driveEnd.toFixed(2)} s · total {sched.total.toFixed(2)} s
       </p>
+    </section>
+  );
+}
+
+/** Plan your alliance partners' autos next to yours and see where the robots would hit. */
+export function PartnersPanel() {
+  const r = useRoutine();
+  const game = useGame();
+  const routines = useStore((s) => s.routines);
+  const setPartners = useStore((s) => s.setPartners);
+  const setPreviewT = useStore((s) => s.setPreviewT);
+  const { partners, clashes } = usePartners();
+  const others = routines.filter((x) => x.id !== r.id && (x.game ?? 'rebuilt') === game.id);
+  const ids = r.partners ?? [];
+  const names = [r.name, ...partners.map((p) => p.routine.name)];
+  const pick = (slot: number, id: string) => {
+    const next = [...ids];
+    next[slot] = id;
+    setPartners(next.filter(Boolean));
+  };
+  return (
+    <section className="panel">
+      <h3>Alliance partners</h3>
+      {others.length === 0 ? (
+        <p className="hint">Make an auto for each partner robot (New auto), then pick them here to run all three together.</p>
+      ) : (
+        <>
+          {[0, 1].map((slot) => (
+            <label key={slot} className="partner">
+              <span className="swatch" style={{ background: PARTNER_COLORS[slot] }} />
+              Partner {slot + 1}
+              <select value={ids[slot] ?? ''} disabled={slot === 1 && !ids[0]} onChange={(e) => pick(slot, e.target.value)}>
+                <option value="">None</option>
+                {others
+                  .filter((x) => x.id === ids[slot] || !ids.includes(x.id))
+                  .map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          ))}
+          {partners.length > 0 &&
+            (clashes.length === 0 ? (
+              <p className="ok">No collisions: the robots never touch.</p>
+            ) : (
+              <ul className="clashes">
+                {clashes.map((k, i) => (
+                  <li key={i} className="warn" onClick={() => setPreviewT(k.t0)} title="Show this moment on the field">
+                    {k.t0.toFixed(1)}–{(k.t1 + 0.05).toFixed(1)} s: <b>{names[k.a]}</b> and <b>{names[k.b]}</b> hit near ({k.x.toFixed(1)}, {k.y.toFixed(1)})
+                  </li>
+                ))}
+              </ul>
+            ))}
+          <p className="hint">
+            Partners' paths are dashed on the field and play along with yours. A robot waits where its auto ends. Red <b>!</b> marks where two robots would hit; click a line to jump there.
+          </p>
+        </>
+      )}
     </section>
   );
 }

@@ -5,7 +5,7 @@ import { FieldCanvas } from './FieldCanvas';
 import { PromptPanel } from './PromptModal';
 import { ImportModal } from './ImportModal';
 import { SendToFRS } from './SendToFRS';
-import { ActionList, ConstraintsPanel, Inspector, ToolPalette } from './Sidebar';
+import { ActionList, ConstraintsPanel, Inspector, PartnersPanel, ToolPalette } from './Sidebar';
 import { Timeline } from './Timeline';
 import { useStore } from './store';
 import { useGame, useRoutine } from './useSchedule';
@@ -113,6 +113,7 @@ export function App() {
           <Inspector />
           <ActionList />
           <ConstraintsPanel />
+          <PartnersPanel />
           <PromptPanel />
         </aside>
       </main>

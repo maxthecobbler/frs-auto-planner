@@ -153,6 +153,8 @@ export interface Routine {
   actions: Action[];
   constraints: Constraints;
   updatedAt: number;
+  /** planner only: ids of up to two other autos run alongside this one as alliance partners */
+  partners?: string[];
 }
 
 export function gameOf(r: { game?: GameId }): GameDef {

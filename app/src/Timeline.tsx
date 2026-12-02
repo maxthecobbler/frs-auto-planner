@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { ACTIONS, actionTitle, buttonLabel, type ButtonId } from '../../shared/routine';
 import { useStore } from './store';
 import { fuelFrame } from '../../shared/fuel';
-import { useFuelSim, useGame, useRoutine, useSchedule } from './useSchedule';
+import { useFuelSim, useGame, usePartners, useRoutine, useSchedule } from './useSchedule';
 
 export function Timeline() {
   const sched = useSchedule();
@@ -19,7 +19,10 @@ export function Timeline() {
   const showFuel = useStore((s) => s.showFuel);
   const setShowFuel = useStore((s) => s.setShowFuel);
 
-  const span = Math.max(AUTO_LENGTH, Math.ceil(sched.total + 0.5));
+  const { partners, clashes } = usePartners();
+  // with partners, play until the last robot is done
+  const allDone = Math.max(sched.total, ...partners.map((p) => p.sched.total));
+  const span = Math.max(AUTO_LENGTH, Math.ceil(allDone + 0.5));
   const pct = (t: number) => `${(Math.min(t, span) / span) * 100}%`;
   const w2 = (t0: number, t1: number) => `${((Math.min(t1, span) - t0) / span) * 100}%`;
   const w = (t0: number, t1: number) => `${((Math.min(t1, span) - t0) / span) * 100}%`;
@@ -30,7 +33,7 @@ export function Timeline() {
     let raf = 0;
     let last = performance.now();
     // with balls shown, keep playing to the end of Auto so you can watch them settle
-    const end = Math.max(fuel ? span : sched.total, 0.1);
+    const end = Math.max(fuel ? span : allDone, 0.1);
     const step = (now: number) => {
       const s = useStore.getState();
       let t = s.previewT + (now - last) / 1000;
@@ -44,7 +47,7 @@ export function Timeline() {
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [playing, sched.total, fuel, span]);
+  }, [playing, allDone, fuel, span]);
 
   const scrub = (clientX: number) => {
     const b = bar.current!.getBoundingClientRect();
@@ -60,7 +63,7 @@ export function Timeline() {
         <button
           className="play"
           onClick={() => {
-            if (!playing && previewT >= (fuel ? span : sched.total) - 0.01) setPreviewT(0);
+            if (!playing && previewT >= (fuel ? span : allDone) - 0.01) setPreviewT(0);
             setPlaying(!playing);
           }}
           title="Play / pause (Space)"
@@ -89,6 +92,11 @@ export function Timeline() {
             ⚠ {m}
           </span>
         ))}
+        {clashes.length > 0 && (
+          <span className="warn" style={{ cursor: 'pointer' }} onClick={() => setPreviewT(clashes[0].t0)} title="Jump to the first one">
+            ⚠ Robots hit {clashes.length} {clashes.length === 1 ? 'time' : 'times'} with your partners
+          </span>
+        )}
         {sched.warnings.length === 0 && sched.total > 0 && <span className="ok">Fits in auto with {(AUTO_LENGTH - sched.total).toFixed(1)} s to spare</span>}
       </div>
       <div

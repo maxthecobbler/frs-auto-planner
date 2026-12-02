@@ -104,6 +104,8 @@ interface State extends Persisted {
   deleteAction: (id: string) => void;
 
   setConstraints: (c: Partial<Constraints>) => void;
+  /** alliance partners for the current auto (other autos' ids, up to two) */
+  setPartners: (ids: string[]) => void;
   rename: (name: string) => void;
   newRoutine: () => void;
   /** show another game's autos (creates a blank one if there are none yet) */
@@ -257,6 +259,13 @@ export const useStore = create<State>((set, get) => {
 
     setConstraints: (c) => get().edit((r) => ({ ...r, constraints: { ...r.constraints, ...c } })),
     rename: (name) => get().edit((r) => ({ ...r, name }), false),
+    setPartners: (ids) =>
+      get().edit((r) => {
+        const partners = [...new Set(ids)].filter((id) => id && id !== r.id).slice(0, 2);
+        const next: Routine = { ...r, partners };
+        if (!partners.length) delete next.partners;
+        return next;
+      }),
     switchGame: (g) => {
       const existing = get().routines.find((r) => gameOf(r).id === g);
       if (existing) return get().switchTo(existing.id);

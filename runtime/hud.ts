@@ -102,9 +102,9 @@ export function mountHud(runner: Runner, recorder: Recorder) {
         </div>
       </details>
       <details data-hidden-robots hidden><summary>Hidden robots</summary>
-        <div class="muted" style="margin-top:6px">Robots in FRS's code that its menu doesn't offer yet. They're unreleased, so they may change or have bugs. Singleplayer only.</div>
+        <div class="muted" style="margin-top:6px">Robots in FRS's code that its menu doesn't offer yet. They're unreleased, so they may change or have bugs. Singleplayer and Multiplayer rooms, not Ranked.</div>
         <div class="row" style="margin-top:6px"><select data-hidden-pick></select><button class="b go" data-hidden-play style="flex:none;padding:6px 12px">Play</button></div>
-        <div class="muted" data-hidden-msg>Starts a Singleplayer match with it. Press R to restart as usual; your normal robot comes back when you leave the match.</div>
+        <div class="muted" data-hidden-msg>Singleplayer: starts a match with it (R restarts as usual; your normal robot comes back when you leave). In a Multiplayer room: picks it as your robot.</div>
       </details>
       <details data-load><summary>Load routine</summary>
         <div style="margin-top:6px"><textarea data-json placeholder="Paste a routine from the FRS Auto planner (Copy routine)…"></textarea></div>
@@ -503,12 +503,16 @@ export function mountHud(runner: Runner, recorder: Recorder) {
     if (!list.length) return;
     const why = hiddenRobotBlocker();
     hiddenPlay.disabled = !!why;
-    hiddenPlay.title = why ?? 'Start a Singleplayer match with this robot';
+    const online = !why && readMode().kind === 'multiplayer';
+    hiddenPlay.textContent = online ? 'Pick' : 'Play';
+    hiddenPlay.title = why ?? (online ? 'Use this robot in this room' : 'Start a Singleplayer match with this robot');
   };
   hiddenPlay.addEventListener('click', async () => {
     hiddenPlay.disabled = true;
     const err = await playHiddenRobot(Number(hiddenPick.value));
-    hiddenMsg.textContent = err ?? 'Match started. Press R to restart; your normal robot comes back when you leave the match.';
+    const online = readMode().kind === 'multiplayer';
+    hiddenMsg.textContent =
+      err ?? (online ? 'Picked for this room. Pick a robot from the room as usual to switch back.' : 'Match started. Press R to restart; your normal robot comes back when you leave the match.');
     hiddenMsg.style.color = err ? '#fca5a5' : '';
   });
   let hiddenAt = 0;

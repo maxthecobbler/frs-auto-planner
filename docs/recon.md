@@ -147,4 +147,5 @@ Physics runs in a WebAssembly worker, so these were measured by logging the matc
   - The only hidden robot now is 25401, shown as "254 no net": 254 with a smoked solid top instead of the net, a 50-ball hopper (72 with the net, which lets balls pile to 0.74 m), and different skins. Everything else matches 254.
   - A separate list for a `hopper` test branch has 20 robots (no 118, 9496, 5460).
   - Starting one: the game store's `setTeam(25401)` then `startMatch()` from the title screen works in Singleplayer; `restartMatch` keeps it. `setTeam` changes the saved pick, so the panel puts the old pick back when the match ends.
+  - Online rooms pick robots with an exported one-argument function that sends `{t:"team", team}` to the room server (found by that source text). Whether the server accepts robots outside `LIVE_ROSTER` hadn't been tested yet (Dec 2 2026).
 

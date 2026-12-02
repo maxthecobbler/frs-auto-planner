@@ -40,7 +40,7 @@ Taking over: press any key (Esc works) or touch a real controller, and the runti
 
 ### Hidden robots (Rebuilt)
 
-FRS's code has robots its menu doesn't offer yet, like **254 no net** (Overload with a solid top instead of the net, and a 50-ball hopper). FRS only lists them on its own development sites. The panel's **Hidden robots** section lists them and **Play** starts a Singleplayer match with one. Press R to restart as usual; your normal robot comes back when you leave the match. They're unreleased, so FRS may change or remove them, and the button is off in Multiplayer, Ranked and online rooms.
+FRS's code has robots its menu doesn't offer yet, like **254 no net** (Overload with a solid top instead of the net, and a 50-ball hopper). FRS only lists them on its own development sites. The panel's **Hidden robots** section lists them. In Singleplayer, **Play** starts a match with one (R restarts as usual; your normal robot comes back when you leave the match). In a Multiplayer room, **Pick** chooses it as your robot the way the room's own robot picker does (the FRS devs allowed this). It's never available in Ranked, events or while watching. They're unreleased, so FRS may change or remove them.
 
 ## Alliance partners
 

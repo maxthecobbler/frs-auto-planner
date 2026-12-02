@@ -3,7 +3,7 @@ import { GAMES, gameFromHost, mirrorPose, simToField, wrapAngle, type Shape } fr
 import { nearestOnPath, posToS, samplePath, sampleAt } from './path';
 import { applyAutoHandles, makeAction, makeWaypoint, mirrorRoutine, newRoutine, parseRoutine, type Routine } from './routine';
 import { buildSchedule, buttonsAt, referenceAt } from './schedule';
-import { profileRange } from './trajectory';
+import { ACCEL_START, profileRange } from './trajectory';
 import { stickFromVelocity } from './stick';
 
 const C = { maxVel: 3, maxAccel: 3, maxAngVel: 4 };
@@ -105,10 +105,22 @@ describe('trajectory', () => {
     for (let i = 1; i < tr.length; i++) {
       expect(tr[i].v).toBeLessThanOrEqual(C.maxVel + 1e-9);
       const dt = tr[i].t - tr[i - 1].t;
-      if (dt > 1e-6) expect(Math.abs(tr[i].v - tr[i - 1].v) / dt).toBeLessThanOrEqual(C.maxAccel * 1.05);
+      if (dt > 1e-6) expect(Math.abs(tr[i].v - tr[i - 1].v) / dt).toBeLessThanOrEqual(C.maxAccel * ACCEL_START * 1.05);
     }
-    // trapezoid: 1s accel (1.5m) + 1s cruise (3m) + 1s decel (1.5m) = 3s
-    expect(tr[tr.length - 1].t).toBeCloseTo(3, 1);
+    // about a trapezoid's time: ~1 s up to speed, cruise, 1 s braking
+    const total = tr[tr.length - 1].t;
+    expect(total).toBeGreaterThan(2.9);
+    expect(total).toBeLessThan(3.3);
+  });
+  it('speeds up hardest from a standstill, like FRS robots', () => {
+    const p = samplePath(straight(6).waypoints);
+    const tr = profileRange(p, 0, p.length, C);
+    const accelNear = (v: number) => {
+      const i = tr.findIndex((st) => st.v >= v);
+      return (tr[i + 3].v - tr[i].v) / (tr[i + 3].t - tr[i].t);
+    };
+    expect(accelNear(0.3)).toBeGreaterThan(C.maxAccel * 1.2);
+    expect(accelNear(C.maxVel * 0.85)).toBeLessThan(C.maxAccel * 0.8);
   });
   it('slows down to rotate', () => {
     const fast = profileRange(samplePath(straight(2, 0, 0).waypoints), 0, 2, C);

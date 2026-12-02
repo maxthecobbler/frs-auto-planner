@@ -22,9 +22,22 @@ export interface SpeedZone {
 }
 
 /**
+ * How hard a robot can speed up at speed v. FRS robots jump off the line and then ease into top
+ * speed: fitted to 2910 driven at full stick (Dec 2026), the curve starts at about 1.5× the
+ * robot's average acceleration (`maxAccel`, the constant rate that covers the same ground) and
+ * falls to about 0.4× near top speed. This fits FRS about 5× better than a constant rate.
+ * Braking stays at the constant rate (FRS stops from full speed in ~0.85 s, about 6 m/s²).
+ */
+export const ACCEL_START = 1.54;
+export const ACCEL_FADE = 1.17;
+export function accelAt(v: number, maxAccel: number, maxVel: number): number {
+  return maxAccel * Math.max(0.3, ACCEL_START - ACCEL_FADE * Math.min(1, v / Math.max(0.05, maxVel)));
+}
+
+/**
  * Time-parameterize the path between arc lengths s0 and s1, starting and ending at rest.
  * Speed is capped by maxVel, by sideways acceleration on curves (maxLatAccel), and by how fast the robot
- * can rotate to follow the heading plan, and by any speed zones; then forward/backward passes apply maxAccel.
+ * can rotate to follow the heading plan, and by any speed zones; then a forward pass speeds up along FRS's acceleration curve and a backward pass brakes at maxAccel.
  */
 export function profileRange(path: SampledPath, s0: number, s1: number, c: Constraints, zones: SpeedZone[] = []): TrajState[] {
   const pts = path.samples.filter((p) => p.s > s0 && p.s < s1);
@@ -59,7 +72,7 @@ export function profileRange(path: SampledPath, s0: number, s1: number, c: Const
   v[0] = 0;
   for (let i = 1; i < n; i++) {
     const ds = pts[i].s - pts[i - 1].s;
-    v[i] = Math.min(cap[i], Math.sqrt(v[i - 1] ** 2 + 2 * maxA * ds));
+    v[i] = Math.min(cap[i], Math.sqrt(v[i - 1] ** 2 + 2 * accelAt(v[i - 1], maxA, maxV) * ds));
   }
   v[n - 1] = 0;
   for (let i = n - 2; i >= 0; i--) {
@@ -73,7 +86,7 @@ export function profileRange(path: SampledPath, s0: number, s1: number, c: Const
     if (i > 0) {
       const ds = pts[i].s - pts[i - 1].s;
       const vAvg = (v[i] + v[i - 1]) / 2;
-      t += vAvg > 1e-6 ? ds / vAvg : ds > 1e-9 ? Math.sqrt((2 * ds) / maxA) : 0;
+      t += vAvg > 1e-6 ? ds / vAvg : ds > 1e-9 ? Math.sqrt((2 * ds) / accelAt(0, maxA, maxV)) : 0;
     }
     out.push({ t, s: pts[i].s, x: pts[i].x, y: pts[i].y, heading: pts[i].heading, v: v[i], vx: 0, vy: 0, omega: 0 });
   }

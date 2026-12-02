@@ -326,76 +326,14 @@ export function hiddenRobots(): HiddenRobot[] {
     });
 }
 
-/**
- * FRS's online robot picker: the exported function that sends `{t:"team", team}` to the room
- * server. Found by its source since export names change between builds.
- */
-let sendTeamFn: ((team: number) => void) | null = null;
-function findSendTeam(): ((team: number) => void) | null {
-  if (sendTeamFn || !modules) return sendTeamFn;
-  for (const m of modules.values()) {
-    let e: Any;
-    try {
-      e = m && m.exports;
-    } catch {
-      continue;
-    }
-    if (!e || typeof e !== 'object') continue;
-    for (const k of Object.keys(e)) {
-      let f: Any;
-      try {
-        f = e[k];
-      } catch {
-        continue;
-      }
-      if (typeof f !== 'function' || f.length !== 1) continue;
-      let src = '';
-      try {
-        src = Function.prototype.toString.call(f);
-      } catch {
-        continue;
-      }
-      if (src.length < 200 && /t:"team"/.test(src)) return (sendTeamFn = f);
-    }
-  }
-  return null;
-}
-
-/** Are we in an online room (not Ranked, not an event, not watching)? */
-function inPlainRoom(): boolean {
-  const mode = readMode();
-  return mode.kind === 'multiplayer' && !!netState()?.room;
-}
-
-/**
- * Can we switch to a hidden robot right now? null = yes, else why not. Singleplayer starts a
- * match with it; in a Multiplayer room it's picked like any robot (the FRS devs allowed this).
- * Never in Ranked, events or while watching.
- */
+/** Can we start a Singleplayer match with a hidden robot right now? null = yes, else why not. */
 export function hiddenRobotBlocker(): string | null {
   const g = gameState();
-  const net = netState();
-  const mode = readMode();
-  if (net?.ranked || g?.queuePlay || net?.room?.ranked || mode.kind === 'ranked') return 'Not available in Ranked.';
-  if (mode.kind === 'event' || net?.event || net?.room?.event) return 'Not available in events.';
-  if (mode.kind === 'spectating' || net?.spectating) return "You're watching, not driving.";
-  if (net?.room) {
-    if (mode.kind !== 'multiplayer') return "Couldn't tell what kind of room this is.";
-    return findSendTeam() ? null : "Couldn't find FRS's online robot picker (FRS may have updated).";
-  }
   if (!g || typeof g.setTeam !== 'function' || typeof g.startMatch !== 'function') return "Couldn't find FRS's match controls (FRS may have updated).";
-  if (g.online === true) return 'Join a Multiplayer room or play Singleplayer.';
+  const net = netState();
+  if (g.online === true || g.queuePlay || net?.room || net?.ranked || net?.spectating) return 'Singleplayer only: leave the online room first.';
   if (g.screen !== 'title' && g.screen !== 'match') return 'Go to the main menu or a Singleplayer match first.';
   return null;
-}
-
-/** Our robot number in the current online room, if the room says. */
-function myRoomTeam(): number | null {
-  const net = netState();
-  const me = net?.you ?? net?.myId;
-  const p = Array.isArray(net?.room?.players) ? net.room.players.find((x: Any) => x.id === me) : null;
-  const t = p?.team ?? p?.robot ?? p?.number;
-  return typeof t === 'number' ? t : null;
 }
 
 let restoreTeam: (() => void) | null = null;
@@ -409,17 +347,6 @@ export async function playHiddenRobot(team: number): Promise<string | null> {
   const why = hiddenRobotBlocker();
   if (why) return why;
   if (!hiddenRobots().some((r) => r.number === team)) return 'That robot is not in this version of FRS.';
-  if (inPlainRoom()) {
-    // online: pick it the way the room's robot picker does, then see if the room took it
-    findSendTeam()!(team);
-    for (let i = 0; i < 20; i++) {
-      await new Promise((r) => setTimeout(r, 150));
-      if (myRoomTeam() === team) return null;
-    }
-    return myRoomTeam() === null
-      ? null // the room doesn't publish robots; assume it went through
-      : "The room didn't accept that robot. Its server may not allow hidden robots yet.";
-  }
   const store = gameStore;
   let g = store.getState();
   const original = restoreTeam ? null : g.team;

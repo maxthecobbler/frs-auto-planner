@@ -9,6 +9,8 @@ import { store } from './storage';
 import { syncFromPlanner } from './sync';
 import { GAME, readDriverDisplay, readFuel, readMode, readPhase, robotInfo } from './game';
 
+declare const __BUILD_VERSION__: string;
+
 // Matches FRS's normal look: dark slate panel, yellow accents.
 const CSS = `
 :host { all: initial;
@@ -23,6 +25,7 @@ const CSS = `
   border-bottom: 1px solid var(--line); }
 .hd b { font-size: 13px; letter-spacing: .4px; color: var(--gold); }
 .hd .sp { flex: 1; }
+.hd .ver { font-size: 10px; opacity: .8; }
 .ic { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 14px; padding: 0 4px; }
 .ic:hover { color: #fff; }
 .bd { padding: 9px 10px 11px; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; flex: 1 1 auto; gap: 8px; overflow-y: auto; min-height: 0; overscroll-behavior: contain;
@@ -68,7 +71,7 @@ export function mountHud(runner: Runner, recorder: Recorder) {
   const root = host.attachShadow({ mode: 'open' });
   root.innerHTML = `<style>${CSS}</style>
   <div class="box">
-    <div class="hd"><b>FRS AUTO</b><span class="muted">${GAME.name}</span><span class="muted" data-phase></span><span class="sp"></span>
+    <div class="hd"><b>FRS AUTO</b><span class="muted ver" title="Panel version. The planner website's Send to FRS window shows the newest one.">${__BUILD_VERSION__}</span><span class="muted">${GAME.name}</span><span class="muted" data-phase></span><span class="sp"></span>
       <button class="ic" data-min title="Minimize">–</button><button class="ic" data-close title="Close">×</button></div>
     <div class="bd">
       <div class="st" data-status></div>

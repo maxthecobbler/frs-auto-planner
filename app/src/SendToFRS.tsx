@@ -5,6 +5,8 @@ import { useGame, useRoutine } from './useSchedule';
 import type { Routine } from '../../shared/routine';
 import { PLANNER_URL, RUNTIME_FILE } from '../../shared/config';
 
+declare const __BUILD_VERSION__: string;
+
 /** Script that installs the runtime in the FRS tab with these routines preloaded. */
 export function runtimeScript(routines: Routine[]): string {
   // `</` must not appear raw if someone pastes this into an HTML context
@@ -78,7 +80,10 @@ export function SendToFRS({ onClose }: { onClose: () => void }) {
                 ⚡ FRS Auto
               </a>
             </div>
-            <span className="hint">It updates itself. Every click loads the newest version from this website, so you never need a new bookmark.</span>
+            <span className="hint">
+              It updates itself. Every click loads the newest version from this website, so you never need a new bookmark. The newest panel is{' '}
+              <b>{__BUILD_VERSION__}</b>; the panel shows its version next to its title.
+            </span>
           </li>
           <li>
             Open <a href={`https://${game.host}`} target="_blank" rel="noreferrer">{game.host}</a>, start a <b>Singleplayer</b> match or join a <b>Multiplayer</b> room, and click the bookmark. The FRS AUTO panel appears.

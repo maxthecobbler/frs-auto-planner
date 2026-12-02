@@ -1,9 +1,13 @@
 import { defineConfig } from 'vite';
+import { buildVersion } from './build-version.mjs';
 
 // Builds the in-game runtime as a single self-contained IIFE. The app embeds it
 // (via ?raw) into the "Send to FRS" bookmarklet.
 export default defineConfig({
-  define: { __BUILD_ID__: JSON.stringify('0.1.0+' + Date.now().toString(36)) },
+  define: {
+    __BUILD_ID__: JSON.stringify('0.1.0+' + Date.now().toString(36)),
+    __BUILD_VERSION__: JSON.stringify(buildVersion()),
+  },
   build: {
     lib: { entry: 'runtime/main.ts', name: 'FRSAuto', formats: ['iife'], fileName: () => 'frs-auto-runtime.js' },
     outDir: 'runtime-dist',

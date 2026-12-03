@@ -139,14 +139,20 @@ function apply() {
       o[f] = ok ? v : original.get(id);
       if (ok) done.push(team.number + ' ' + key + ' ' + v);
     }
-    // Balls only reach the shooter as fast as the feeder hands them up (feed.rate, about 40/s on
-    // 2910), so a faster shooting rate raises the feeder rate by the same factor.
+    // Balls only reach the shooter as fast as the feeder brings them: how many it hands up per
+    // second (feed.rate, 40 on 2910), how fast they glide up to the shooter (feed.glide) and how
+    // fast the hopper floor pushes them to the feeder (feed.floorSpeed / floorAccel). A faster
+    // shooting rate speeds all of these up by the same factor.
     const fire = team.shooter && original.get(team.number + '.fireRate');
-    if (team.feed && typeof team.feed.rate === 'number' && fire) {
-      const id = team.number + '.feed.rate';
-      if (!original.has(id)) original.set(id, team.feed.rate);
-      const k = team.shooter.fireRate / fire;
-      team.feed.rate = original.get(id) * Math.max(1, k);
+    if (team.feed && fire) {
+      const k = Math.max(1, team.shooter.fireRate / fire);
+      for (const f of ['rate', 'glide', 'floorSpeed', 'floorAccel']) {
+        if (typeof team.feed[f] !== 'number') continue;
+        const id = team.number + '.feed.' + f;
+        if (!original.has(id)) original.set(id, team.feed[f]);
+        team.feed[f] = original.get(id) * k;
+      }
+      if (k > 1) done.push(team.number + ' feeder x' + Math.round(k * 10) / 10);
     }
     // Extra "a.b.c" keys set any number in the robot's definition (for measuring; the panel doesn't send them).
     const mine = patch[team.number] || {};

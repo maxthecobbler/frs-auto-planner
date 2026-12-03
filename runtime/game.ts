@@ -2,7 +2,7 @@
 // see docs/recon.md. All functions fail closed (return null / throw a readable Error).
 import { GAMES, SIDE_OFFSET, gameFromHost, simToField, type GameDef, type Pose } from '../shared/field';
 import type { DriveFrame } from '../shared/stick';
-import { TWEAKS, tweaksFor, type Tweaks } from './tweaks';
+import { TWEAKS, tweaksFor, type TweakKey } from './tweaks';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Any = any;
@@ -381,12 +381,12 @@ export async function playHiddenRobot(team: number): Promise<string | null> {
 // ---------- robot tweaks ----------
 
 /** The robot picked in FRS right now (Singleplayer pick, or the one in the match), with FRS's own numbers. */
-export function pickedRobot(): { number: number; label: string; defaults: Required<Tweaks> } | null {
+export function pickedRobot(): { number: number; label: string; defaults: Record<TweakKey, number> } | null {
   findStores();
   const team = gameState()?.team;
   const t: Any = roster?.find((entry) => entry.number === team);
   if (!t) return null;
-  const defaults = {} as Required<Tweaks>;
+  const defaults = {} as Record<TweakKey, number>;
   for (const k of TWEAKS) {
     let o = t;
     for (const p of k.path) o = o?.[p];

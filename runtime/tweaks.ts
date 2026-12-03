@@ -12,7 +12,9 @@ import { GAME, readMode } from './game';
 type Any = any;
 
 export type TweakKey = 'fireRate' | 'capacity' | 'intakeRate' | 'maxSpeed' | 'turnRate';
-export type Tweaks = Partial<Record<TweakKey, number>>;
+/** 1 = this robot's shots pass through other balls until they come down (see copyCode). */
+export type SavedKey = TweakKey | 'ghostShots';
+export type Tweaks = Partial<Record<SavedKey, number>>;
 
 export const TWEAKS: { key: TweakKey; label: string; step: number; min: number; max: number; path: [string, ...string[]] }[] = [
   { key: 'fireRate', label: 'Shooting (balls/s)', step: 1, min: 0.5, max: 200, path: ['shooter', 'fireRate'] },
@@ -40,7 +42,7 @@ export function tweaksFor(team: number | null | undefined): Tweaks {
   return team != null ? all[String(team)] ?? {} : {};
 }
 
-export function setTweak(team: number, key: TweakKey, value: number | null) {
+export function setTweak(team: number, key: SavedKey, value: number | null) {
   const cur = { ...tweaksFor(team) };
   if (value == null || !Number.isFinite(value)) delete cur[key];
   else cur[key] = value;
@@ -55,6 +57,7 @@ export function setTweak(team: number, key: TweakKey, value: number | null) {
 
 export function clearTweaks(team: number) {
   for (const t of TWEAKS) setTweak(team, t.key, null);
+  setTweak(team, 'ghostShots', null);
 }
 
 const hasAny = () => Object.keys(all).length > 0;
@@ -148,12 +151,84 @@ function set(o, f, v) {
 // proportionally more motor (shooter.motors.count) to keep up. A faster shooting rate scales all
 // of these by the same factor.
 const WITH_FIRE_RATE = [['feed', 'rate'], ['feed', 'glide'], ['feed', 'floorSpeed'], ['feed', 'floorAccel'], ['shooter', 'motors', 'count']];
+// Shots that pass through other balls. FRS's ball class is private to its match module, so wrap
+// the exported match class's create() and patch the ball class through the first match's
+// \`fuel\`. A shot ball (fuel.launch) gets a collision filter without other balls; once it is
+// coming down below 1.2 m (into the hub or onto the carpet), is caught, or has flown 3 s, it gets
+// FRS's normal groups back.
+let ghost = false;
+let matchHooked = false;
+function patchFuel(proto) {
+  if (!proto || proto.__frsAuto || typeof proto.launch !== 'function' || typeof proto.applyAir !== 'function') return;
+  proto.__frsAuto = true;
+  const launch = proto.launch, applyAir = proto.applyAir;
+  proto.launch = function (t) {
+    const r = launch.apply(this, arguments);
+    try {
+      if (ghost && !this.carried[t] && !this.held[t]) {
+        const g = this.looseGroups, mem = g >>> 16, fil = g & 0xffff;
+        const fly = (((mem & 0xffff) << 16) | (fil & ~mem & 0xffff)) >>> 0;
+        const c = this.colliders[t];
+        c.setCollisionGroups(fly);
+        c.setSolverGroups(fly);
+        (this.__frsFlying || (this.__frsFlying = new Map())).set(t, 0);
+      }
+    } catch (_) {}
+    return r;
+  };
+  proto.applyAir = function (dt) {
+    const m = this.__frsFlying;
+    if (m && m.size) {
+      const step = typeof dt === 'number' && dt > 0 && dt < 0.1 ? dt : 1 / 240;
+      for (const [t, age] of m) {
+        try {
+          const b = this.bodies[t], p = b.translation(), v = b.linvel();
+          const done = age > 3 || this.carried[t] || this.held[t] || (v.y < 0 && p.y < 1.2);
+          if (!done) { m.set(t, age + step); continue; }
+          m.delete(t);
+          if (!this.carried[t] && !this.held[t]) {
+            const g = this.slipping[t] ? this.slipGroups : this.looseGroups;
+            const c = this.colliders[t];
+            c.setCollisionGroups(g);
+            c.setSolverGroups(g);
+          }
+        } catch (_) { m.delete(t); }
+      }
+    }
+    return applyAir.apply(this, arguments);
+  };
+}
+function hookMatches() {
+  if (matchHooked) return true;
+  if (!ctx || !ctx.c) return false;
+  for (const mod of ctx.c.values()) {
+    let e; try { e = mod && mod.exports; } catch (_) { continue; }
+    if (!e || typeof e !== 'object') continue;
+    for (const k of Object.keys(e)) {
+      let v; try { v = e[k]; } catch (_) { continue; }
+      if (typeof v !== 'function' || typeof v.create !== 'function' || !v.prototype || typeof v.prototype.classify !== 'function') continue;
+      const create = v.create;
+      v.create = function () {
+        const g = create.apply(this, arguments);
+        try { if (g && g.fuel) patchFuel(Object.getPrototypeOf(g.fuel)); } catch (_) {}
+        return g;
+      };
+      matchHooked = true;
+      return true;
+    }
+  }
+  return false;
+}
 function apply() {
   const R = roster();
   if (!R) return 'roster not found (' + (ctx ? 'modules ' + (ctx.M ? ctx.M.size : 'none') : 'no module access') + ')';
   // back to FRS's numbers
   while (touched.length) { const [o, f] = touched.pop(); o[f] = original.get(o).get(f); }
   const done = [];
+  ghost = false;
+  for (const n in patch) if (patch[n] && patch[n].ghostShots) ghost = true;
+  const hooked = ghost && hookMatches();
+  for (const n in patch) if (patch[n] && patch[n].ghostShots) done.push(n + (hooked ? ' shots pass through balls' : ' shots pass through balls (not available)'));
   for (const team of R) {
     const mine = patch[team.number];
     if (!mine) continue;

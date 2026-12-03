@@ -182,3 +182,10 @@ Physics runs in a WebAssembly worker, so these were measured by logging the matc
   - The flywheel stayed at about 1,470–1,510 rpm in every run, so motor power is not the limit.
   - The cap fits the feeder's layout. Balls move up one place per update in each lane, so each lane passes about 12/s, and 2910 has 4 lanes.
   - Robot tweaks now also add lanes: the original count × the factor, up to 24, spread evenly across the same width (`feed.lanes`). Not yet measured in a match.
+- **v40 (16 lanes at 128), user test:** only about 30 of a full 2910 hopper scored, so accuracy dropped.
+- **Shots pass through balls (v41):**
+  - Ball collisions use Rapier groups. Field balls use `looseGroups = u("FUEL")`, balls in robots use `carriedGroups`, and slipping balls use `slipGroups`.
+  - The shooter calls `fuel.launch(ball, …)`.
+  - The ball class is private, but the match class is exported (static `create`, prototype `classify`) and holds `match.fuel`. So the copy wraps `create` and patches the ball class's `launch` and `applyAir` (run before every physics substep).
+  - A launched ball drops `FUEL` from its collision filter. It gets its groups back when it is coming down below 1.2 m, is caught or held, or after 3 s.
+  - Checked with a fake match class. Not yet measured in FRS.

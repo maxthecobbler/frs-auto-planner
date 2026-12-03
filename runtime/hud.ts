@@ -112,6 +112,7 @@ export function mountHud(runner: Runner, recorder: Recorder) {
         <div class="muted" style="margin-top:6px">Change your robot's numbers for your own Singleplayer matches. Multiplayer, Ranked and replays always use FRS's numbers.</div>
         <div class="muted" data-tweak-robot style="margin-top:6px;color:var(--text)"></div>
         <div class="grid" data-tweak-fields></div>
+        <label class="row" style="margin-top:6px" title="Shots fly through other balls until they come down, so a fast volley doesn't knock itself out of the air"><input type="checkbox" data-tweak-ghost> Shots pass through other balls</label>
         <div class="row" style="margin-top:6px"><button class="b" data-tweak-reset>Reset to FRS</button></div>
         <div class="muted" data-tweak-msg style="margin-top:6px"></div>
       </details>
@@ -528,6 +529,7 @@ export function mountHud(runner: Runner, recorder: Recorder) {
   const tweakFields = $<HTMLDivElement>('[data-tweak-fields]');
   const tweakReset = $<HTMLButtonElement>('[data-tweak-reset]');
   const tweakMsg = $<HTMLDivElement>('[data-tweak-msg]');
+  const tweakGhost = $<HTMLInputElement>('[data-tweak-ghost]');
   tweakFields.innerHTML = TWEAKS.map(
     (t) => `<label for="frs-tw-${t.key}">${t.label}</label><input id="frs-tw-${t.key}" type="number" step="${t.step}" min="${t.min}" max="${t.max}" data-tweak="${t.key}">`,
   ).join('');
@@ -548,6 +550,7 @@ export function mountHud(runner: Runner, recorder: Recorder) {
       inp.classList.toggle('changed', v != null);
       if (root.activeElement !== inp) inp.value = v != null ? String(v) : String(picked.defaults[k]);
     }
+    tweakGhost.checked = !!mine.ghostShots;
     const changed = Object.keys(mine).length > 0;
     tweakReset.disabled = !changed;
     const st = tweakStatus();
@@ -573,6 +576,11 @@ export function mountHud(runner: Runner, recorder: Recorder) {
       updateTweaks();
     });
   }
+  tweakGhost.addEventListener('change', () => {
+    if (tweakTeam == null) return;
+    setTweak(tweakTeam, 'ghostShots', tweakGhost.checked ? 1 : null);
+    updateTweaks();
+  });
   tweakReset.addEventListener('click', () => {
     if (tweakTeam != null) clearTweaks(tweakTeam);
     for (const inp of tweakInputs) inp.blur();

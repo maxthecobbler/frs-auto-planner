@@ -80,7 +80,15 @@ interface SimHook {
   /** what the copy last reported it applied, e.g. "2910 fireRate 2" */
   applied: string;
   failed: string;
+  /** FRS's own match worker, and the panel build whose code runs in `copy` (older builds don't set these) */
+  sim?: Worker;
+  version?: string;
+  /** set by the newest runtime build */
+  swap?: (hook: SimHook, sim: Worker) => boolean;
 }
+
+declare const __BUILD_ID__: string;
+const BUILD = __BUILD_ID__;
 
 const w = window as Window & { __frsAutoSim?: SimHook };
 
@@ -342,6 +350,12 @@ function swap(hook: SimHook, sim: Worker): boolean {
   }
   const s = sim as Any;
   s.__frsAuto = true;
+  // a copy from an older panel build: this one replaces it
+  try {
+    hook.copy?.terminate();
+  } catch {
+    /* already gone */
+  }
   (copy as Any).__frsAuto = true;
   copy.onmessage = (e: MessageEvent) => {
     if (e.data && e.data.t === 'frsAutoApplied') {
@@ -361,29 +375,21 @@ function swap(hook: SimHook, sim: Worker): boolean {
   };
   hook.post.call(copy, { t: 'warm' });
   hook.copy = copy;
+  hook.sim = sim;
+  hook.version = BUILD;
   hook.failed = '';
   return true;
 }
 
-/** Watch FRS's messages to its match worker so tweaks can be switched in at the next match setup. */
-export function installTweaks() {
-  if (GAME.id !== 'rebuilt' || typeof Worker === 'undefined') return;
-  const existing = w.__frsAutoSim;
-  if (existing) {
-    // a newer build of the panel: keep the same hook, use this build's settings
-    existing.patch = currentPatch;
-    existing.wanted = hasAny;
-    return;
-  }
-  const hook: SimHook = { post: Worker.prototype.postMessage as SimHook['post'], patch: currentPatch, wanted: hasAny, copy: null, applied: '', failed: '' };
-  w.__frsAutoSim = hook;
+/** Route FRS's first match-setup message to hook.swap (always the newest build's). */
+function watchSetup(hook: SimHook) {
   Worker.prototype.postMessage = function (this: Worker, m: Any, t?: Transferable[]) {
     const s = this as Any;
     // FRS's match worker sets onmessage and sends {t: 'prepare' | 'create', team, alliance, ...}
     // when a match is being set up. Only switch then, so a running match is never cut off.
     if (!s.__frsAuto && m && SETUP.has(m.t) && typeof m.team === 'number' && typeof s.onmessage === 'function' && hook.wanted()) {
       try {
-        if (swap(hook, this)) return s.postMessage(m, t);
+        if ((hook.swap ?? swap)(hook, this)) return s.postMessage(m, t);
       } catch (e) {
         hook.failed = String((e as Error).message);
       }
@@ -391,6 +397,43 @@ export function installTweaks() {
     }
     return t ? hook.post.call(this, m, t) : hook.post.call(this, m);
   } as typeof Worker.prototype.postMessage;
+}
+
+/** Watch FRS's messages to its match worker so tweaks can be switched in at the next match setup. */
+export function installTweaks() {
+  if (GAME.id !== 'rebuilt' || typeof Worker === 'undefined') return;
+  const existing = w.__frsAutoSim;
+  if (existing) {
+    // a newer build of the panel: keep the same hook, use this build's settings and code
+    existing.patch = currentPatch;
+    existing.wanted = hasAny;
+    existing.swap = swap;
+    watchSetup(existing);
+    if (existing.copy && existing.version !== BUILD) {
+      const sim = existing.sim as Any;
+      if (!sim) {
+        existing.failed = 'Reload the FRS page and click the bookmark again so this panel version can take over your matches.';
+        return;
+      }
+      // start this build's copy at the next match setup (never mid-match)
+      const send = sim.postMessage;
+      sim.postMessage = function (this: Worker, m: Any, t?: Transferable[]) {
+        if (m && SETUP.has(m.t)) {
+          sim.postMessage = send;
+          try {
+            if (swap(existing, sim)) return sim.postMessage(m, t);
+          } catch (e) {
+            existing.failed = String((e as Error).message);
+          }
+        }
+        return send.call(this, m, t);
+      };
+    }
+    return;
+  }
+  const hook: SimHook = { post: Worker.prototype.postMessage as SimHook['post'], patch: currentPatch, wanted: hasAny, copy: null, applied: '', failed: '', swap };
+  w.__frsAutoSim = hook;
+  watchSetup(hook);
 }
 
 export interface TweakStatus {

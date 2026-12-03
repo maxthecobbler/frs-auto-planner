@@ -194,3 +194,8 @@ Physics runs in a WebAssembly worker, so these were measured by logging the matc
   - The hub (`match.hubs[alliance]`, class with `cx`/`cz`) catches any ball within ±0.6 m of its centre, between its throat height and capture height.
   - Each shot gets a target 2.4 m above the hub centre. Before every substep (`applyAir`) its velocity is set to the ballistic one that reaches the target in the time left (gravity from `pw.world.gravity`). Within 0.1 m of the target it drops straight down.
   - Checked against a simulated ball with drag: hits from 3 m, from across the field and from right beside the hub. Not yet measured in FRS.
+- **Panel updates while FRS stays open (v43):**
+  - The worker copy is made once per page load, from the panel build loaded at that time. Clicking the bookmark again for a newer build used to leave the old copy (and its old tweak code) running. That's why v42's "every shot goes in" did nothing for the user.
+  - Now the hook records `sim` and `version`. A newer build re-routes FRS's next `prepare`/`create` to its own copy and stops the old one, never mid-match.
+  - Copies made by v35–v42 didn't record `sim`, so the panel asks for one page reload.
+  - Covered by `runtime/tweaks.upgrade.test.ts`.

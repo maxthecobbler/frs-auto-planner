@@ -12,7 +12,7 @@ import { GAME, readMode } from './game';
 type Any = any;
 
 export type TweakKey = 'fireRate' | 'capacity' | 'intakeRate' | 'maxSpeed' | 'turnRate';
-/** 1 = every shot this robot takes is steered into our hub (see copyCode). */
+/** 1 = every shot this robot takes is scored in our hub 1.5 s later (see copyCode). */
 export type SavedKey = TweakKey | 'autoScore';
 export type Tweaks = Partial<Record<SavedKey, number>>;
 
@@ -159,59 +159,56 @@ function set(o, f, v) {
 // proportionally more motor (shooter.motors.count) to keep up. A faster shooting rate scales all
 // of these by the same factor.
 const WITH_FIRE_RATE = [['feed', 'rate'], ['feed', 'glide'], ['feed', 'floorSpeed'], ['feed', 'floorAccel'], ['shooter', 'motors', 'count']];
-// Every shot scores. FRS's ball class is private to its match module, so wrap the exported match
-// class's create() and patch the ball class through the first match's \`fuel\`. A robot's shot
-// (fuel.launch from the shooter; the hub's own exits pass squash 0 and recover 0) gets a target
-// above the centre of our alliance's hub. Before every physics substep (applyAir) the ball's
-// velocity is set to the ballistic one that reaches the target in the time left, which also undoes
-// drag and bumps; right above the hub it drops straight in.
+// Every shot scores, 1.5 s after it is shot. FRS's ball class is private to its match module, so
+// wrap the exported match class's create() and patch the ball class through the first match's
+// \`fuel\`. A robot's shot (fuel.launch from the shooter; the hub's own exits pass squash 0 and
+// recover 0) is noted with the match time; our hub's step() then hands it to the hub's own takeIn()
+// once 1.5 s have passed, unless it already went in. The hub counts it, scores it and lets it back
+// out exactly like a ball that dropped through the opening.
+const SCORE_AFTER = 1.5; // s
 let autoScore = false;
 let alliance = 'blue';
 let lastMatch = null;
 let matchHooked = false;
-const AIM_HEIGHT = 2.4; // m: above the hub's opening (1.83 m), so the ball falls in from the top
+let matchTime = null;
+const pending = [];
 function patchFuel(proto) {
-  if (!proto || proto.__frsAuto || typeof proto.launch !== 'function' || typeof proto.applyAir !== 'function') return;
+  if (!proto || proto.__frsAuto || typeof proto.launch !== 'function') return;
   proto.__frsAuto = true;
-  const launch = proto.launch, applyAir = proto.applyAir;
+  const launch = proto.launch;
   proto.launch = function (t, lin, ang, squash, axis, recover) {
     const r = launch.apply(this, arguments);
     try {
-      const hub = lastMatch && lastMatch.hubs && lastMatch.hubs[alliance];
       const shot = squash !== 0 || recover !== 0;
-      if (autoScore && shot && hub && typeof hub.cx === 'number' && !this.carried[t] && !this.held[t]) {
-        const p = this.bodies[t].translation();
-        const d = Math.hypot(hub.cx - p.x, hub.cz - p.z);
-        (this.__frsAim || (this.__frsAim = new Map())).set(t, { age: 0, end: Math.min(2, Math.max(0.7, 0.5 + d / 8)), x: hub.cx, y: AIM_HEIGHT, z: hub.cz });
-      }
+      if (autoScore && shot && matchTime !== null) pending.push({ ball: t, due: matchTime + SCORE_AFTER });
     } catch (_) {}
     return r;
   };
-  proto.applyAir = function (dt) {
-    const m = this.__frsAim;
-    if (m && m.size) {
-      const step = typeof dt === 'number' && dt > 0 && dt < 0.1 ? dt : 1 / 240;
-      let gy = -9.81;
-      try { const g = this.pw.world.gravity; if (g && typeof g.y === 'number') gy = g.y; } catch (_) {}
-      for (const [t, a] of m) {
+}
+function patchHub(hub, mine) {
+  if (!hub || hub.__frsAuto || typeof hub.step !== 'function' || typeof hub.takeIn !== 'function') return;
+  hub.__frsAuto = true;
+  const step = hub.step;
+  hub.step = function (t) {
+    if (typeof t === 'number') matchTime = t;
+    if (mine() && pending.length) {
+      const fuel = this.fuel;
+      for (let i = 0; i < pending.length; i++) {
+        const p = pending[i];
+        if (p.due > t) continue;
         try {
-          a.age += step;
-          if (a.age > 4 || this.carried[t] || this.held[t]) { m.delete(t); continue; }
-          const b = this.bodies[t], p = b.translation(), v = b.linvel();
-          const dx = a.x - p.x, dy = a.y - p.y, dz = a.z - p.z, h = Math.hypot(dx, dz);
-          if (h < 0.1 && dy > -0.6 && dy < 0.4) {
-            // right above the hub: drop straight in
-            b.setLinvel({ x: 0, y: Math.min(v.y, -1.5), z: 0 }, true);
-            m.delete(t);
-            continue;
-          }
-          let left = a.end - a.age;
-          if (left < 0.12) { a.end = a.age + 0.3; left = 0.3; }
-          b.setLinvel({ x: dx / left, y: (dy - 0.5 * gy * left * left) / left, z: dz / left }, true);
-        } catch (_) { m.delete(t); }
+          // already in a hub (it went in by itself), or picked up by a robot: nothing to do
+          if (fuel.isHeld(p.ball) || fuel.isCarried(p.ball)) { pending.splice(i--, 1); continue; }
+          // spread over the hub's 4 lanes, entering just inside the opening
+          const lane = (p.ball % 4) - 1.5;
+          const before = this.inside.length;
+          this.takeIn(p.ball, t, this.cx, 1.5, this.cz + lane * 0.15);
+          if (this.inside.length > before || fuel.isHeld(p.ball) || t - p.due > 5) pending.splice(i--, 1);
+          // otherwise the hub is full right now: try again next step
+        } catch (_) { pending.splice(i--, 1); }
       }
     }
-    return applyAir.apply(this, arguments);
+    return step.apply(this, arguments);
   };
 }
 function hookMatches() {
@@ -227,7 +224,12 @@ function hookMatches() {
       v.create = function () {
         const g = create.apply(this, arguments);
         lastMatch = g;
+        pending.length = 0;
+        matchTime = null;
         try { if (g && g.fuel) patchFuel(Object.getPrototypeOf(g.fuel)); } catch (_) {}
+        try {
+          if (g && g.hubs) for (const side of ['blue', 'red']) patchHub(g.hubs[side], () => autoScore && lastMatch === g && side === alliance);
+        } catch (_) {}
         return g;
       };
       matchHooked = true;

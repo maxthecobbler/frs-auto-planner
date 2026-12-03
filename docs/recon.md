@@ -199,3 +199,8 @@ Physics runs in a WebAssembly worker, so these were measured by logging the matc
   - Now the hook records `sim` and `version`. A newer build re-routes FRS's next `prepare`/`create` to its own copy and stops the old one, never mid-match.
   - Copies made by v35–v42 didn't record `sim`, so the panel asks for one page reload.
   - Covered by `runtime/tweaks.upgrade.test.ts`.
+- **Every shot scores, 1.5 s later (v44; replaces the steering in v42/v43):**
+  - Each hub (`match.hubs.blue/red`) runs `step(t)` with the match time.
+  - Balls get in through `takeIn(ball, t, x, y, z)`. It holds the ball, picks a lane from `z`, and refuses when that lane's pile is full. `count()` then records the crossing that scores, and the ball is let out later.
+  - The copy notes each shooter `launch` with the match time. Our hub's `step` calls `takeIn` once 1.5 s have passed, unless the ball is already held (it went in) or carried. If the hub is full, it retries each step for up to 5 s.
+  - Checked with a fake match; not yet in FRS.

@@ -112,7 +112,7 @@ export function mountHud(runner: Runner, recorder: Recorder) {
         <div class="muted" style="margin-top:6px">Change your robot's numbers for your own Singleplayer matches. Multiplayer, Ranked and replays always use FRS's numbers.</div>
         <div class="muted" data-tweak-robot style="margin-top:6px;color:var(--text)"></div>
         <div class="grid" data-tweak-fields></div>
-        <label class="row" style="margin-top:6px" title="Every ball you shoot is steered into your alliance's hub, from anywhere on the field"><input type="checkbox" data-tweak-auto-score> Every shot goes in the hub</label>
+        <label class="row" style="margin-top:6px" title="Every ball you shoot counts in your alliance's hub 1.5 s after it leaves the shooter, wherever it lands"><input type="checkbox" data-tweak-auto-score> Every shot scores (1.5 s after shooting)</label>
         <div class="row" style="margin-top:6px"><button class="b" data-tweak-reset>Reset to FRS</button></div>
         <div class="muted" data-tweak-msg style="margin-top:6px"></div>
       </details>

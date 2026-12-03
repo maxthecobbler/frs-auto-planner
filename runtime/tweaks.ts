@@ -173,6 +173,20 @@ function apply() {
       }
       done.push(team.number + ' feeder and shooter x' + Math.round(k * 10) / 10);
     }
+    // FRS moves each ball up the feeder one place per update, so each lane passes only about 12
+    // balls/s (4 lanes on 2910 cap it near 50/s). More shooting needs more lanes: spread them
+    // evenly over the same width. ("lanes" in the patch sets the count directly, for measuring.)
+    const lanes = team.feed && team.feed.lanes;
+    if (Array.isArray(lanes) && lanes.length >= 2 && lanes.every((z) => typeof z === 'number')) {
+      const base = remember(team.feed, 'lanes');
+      const want = typeof mine.lanes === 'number' ? Math.round(mine.lanes) : Math.round(base.length * k);
+      const n = Math.max(base.length, Math.min(24, want));
+      if (n > base.length) {
+        const lo = Math.min(...base), hi = Math.max(...base);
+        set(team.feed, 'lanes', Array.from({ length: n }, (_, i) => lo + ((hi - lo) * i) / (n - 1)));
+        done.push(team.number + ' ' + n + ' feeder lanes');
+      }
+    }
     // Extra "a.b.c" keys set any number in the robot's definition (for measuring; the panel doesn't send them).
     for (const key in mine) {
       if (!key.includes('.')) continue;

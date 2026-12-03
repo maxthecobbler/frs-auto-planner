@@ -169,3 +169,16 @@ Physics runs in a WebAssembly worker, so these were measured by logging the matc
   - The panel's limit is 200.
   - At the FRS setting of 32 in Shift 1, with our hub inactive, the same load came out at only about 7–10 balls/s.
 - **Why it caps:** the shooter only fires balls that have reached the top of the feeder (`fire()` in the sim). The feeder hands balls up at `feed.rate` per second, which is 40 for 2910 and is the ceiling measured above. Raising `feed.rate` alone did not help (user test). Balls also glide from the hopper to the feeder and up to the shooter at `feed.glide` (4 m/s), and the hopper floor pushes them at up to `feed.floorSpeed` (4 m/s, accel `floorAccel`). Robot tweaks now scale `feed.rate`, `glide`, `floorSpeed` and `floorAccel` by the same factor as a raised shooting rate. The user reported that as better but still short. Each shot also drains the flywheel (`drain(energy / energyEfficiency)`), and FRS only fires above `shooter.minOmega`, so tweaks now scale `shooter.motors.count` by the factor too. Roster objects can be shared between robots (e.g. default drive feel), so originals are kept per object. Not yet measured in a match. Other caps: at most `2` shots of budget per step (`fireBudget` ≤ 2), the feeder budget ≤ 4, and each tower place holds one ball per lane (2910: 4 lanes × 2 places).
+- **v39 measured** (2910, full hopper, Auto, Dec 3 2026):
+
+  | Test | Fired | Scored |
+  |---|---|---|
+  | FRS 32 | 31.2/s | all |
+  | 128 (feeder, floor and motors ×4) | 49.6/s | 45 of 50 |
+  | 128 + `feed.glide` 64 | 48.2/s | 41 of 52 |
+  | 128 + `feed.floorSpeed` 40 / `floorAccel` 400 | 44.2/s | 40 of 54 |
+  | 128 + `feed.rate` 1000 | 45.9/s | 42 of 45 |
+
+  - The flywheel stayed at about 1,470–1,510 rpm in every run, so motor power is not the limit.
+  - The cap fits the feeder's layout. Balls move up one place per update in each lane, so each lane passes about 12/s, and 2910 has 4 lanes.
+  - Robot tweaks now also add lanes: the original count × the factor, up to 24, spread evenly across the same width (`feed.lanes`). Not yet measured in a match.

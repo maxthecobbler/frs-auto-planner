@@ -93,7 +93,6 @@ const PATHS = ${paths};
 const realFetch = self.fetch;
 self.fetch = function (x, o) { if (!(x instanceof Request)) x = new URL(String(x), ORIGIN); return realFetch.call(self, x, o); };
 let patch = {};
-const original = new Map();
 let ctx = null;
 function roster() {
   if (!ctx && self.TURBOPACK) {
@@ -122,62 +121,69 @@ function roster() {
   }
   return null;
 }
+// FRS shares some of these objects between robots, so originals are kept per object.
+const original = new WeakMap();
+const touched = [];
+function resolve(team, path) {
+  let o = team;
+  for (let i = 0; i < path.length - 1 && o; i++) o = o[path[i]];
+  const f = path[path.length - 1];
+  return o && typeof o[f] === 'number' ? [o, f] : null;
+}
+function remember(o, f) {
+  let m = original.get(o);
+  if (!m) { m = new Map(); original.set(o, m); }
+  if (!m.has(f)) m.set(f, o[f]);
+  return m.get(f);
+}
+function set(o, f, v) {
+  remember(o, f);
+  touched.push([o, f]);
+  o[f] = v;
+}
+// Balls only reach the shooter as fast as the feeder brings them: how many it hands up per
+// second (feed.rate, 40 on 2910), how fast they glide up to the shooter (feed.glide) and how fast
+// the hopper floor pushes them to the feeder (feed.floorSpeed / floorAccel). Every shot also
+// drains the flywheel, which only fires above shooter.minOmega, so the shooter needs
+// proportionally more motor (shooter.motors.count) to keep up. A faster shooting rate scales all
+// of these by the same factor.
+const WITH_FIRE_RATE = [['feed', 'rate'], ['feed', 'glide'], ['feed', 'floorSpeed'], ['feed', 'floorAccel'], ['shooter', 'motors', 'count']];
 function apply() {
   const R = roster();
   if (!R) return 'roster not found (' + (ctx ? 'modules ' + (ctx.M ? ctx.M.size : 'none') : 'no module access') + ')';
+  // back to FRS's numbers
+  while (touched.length) { const [o, f] = touched.pop(); o[f] = original.get(o).get(f); }
   const done = [];
   for (const team of R) {
+    const mine = patch[team.number];
+    if (!mine) continue;
     for (const [key, path] of PATHS) {
-      let o = team;
-      for (let i = 0; i < path.length - 1 && o; i++) o = o[path[i]];
-      const f = path[path.length - 1];
-      if (!o || typeof o[f] !== 'number') continue;
-      const id = team.number + '.' + key;
-      if (!original.has(id)) original.set(id, o[f]);
-      const v = patch[team.number] && patch[team.number][key];
-      const ok = typeof v === 'number' && isFinite(v) && v > 0;
-      o[f] = ok ? v : original.get(id);
-      if (ok) done.push(team.number + ' ' + key + ' ' + v);
+      const v = mine[key];
+      const r = resolve(team, path);
+      if (!r || typeof v !== 'number' || !isFinite(v) || v <= 0) continue;
+      set(r[0], r[1], v);
+      done.push(team.number + ' ' + key + ' ' + v);
     }
-    // Balls only reach the shooter as fast as the feeder brings them: how many it hands up per
-    // second (feed.rate, 40 on 2910), how fast they glide up to the shooter (feed.glide) and how
-    // fast the hopper floor pushes them to the feeder (feed.floorSpeed / floorAccel). A faster
-    // shooting rate speeds all of these up by the same factor.
-    const fire = team.shooter && original.get(team.number + '.fireRate');
-    if (team.feed && fire) {
-      const k = Math.max(1, team.shooter.fireRate / fire);
-      for (const f of ['rate', 'glide', 'floorSpeed', 'floorAccel']) {
-        if (typeof team.feed[f] !== 'number') continue;
-        const id = team.number + '.feed.' + f;
-        if (!original.has(id)) original.set(id, team.feed[f]);
-        team.feed[f] = original.get(id) * k;
+    const fr = resolve(team, ['shooter', 'fireRate']);
+    const k = fr ? Math.max(1, fr[0][fr[1]] / remember(fr[0], fr[1])) : 1;
+    if (k > 1) {
+      for (const path of WITH_FIRE_RATE) {
+        const r = resolve(team, path);
+        if (r) set(r[0], r[1], remember(r[0], r[1]) * k);
       }
-      if (k > 1) done.push(team.number + ' feeder x' + Math.round(k * 10) / 10);
+      done.push(team.number + ' feeder and shooter x' + Math.round(k * 10) / 10);
     }
     // Extra "a.b.c" keys set any number in the robot's definition (for measuring; the panel doesn't send them).
-    const mine = patch[team.number] || {};
-    for (const id of original.keys()) {
-      if (!id.startsWith(team.number + '.raw.') || mine[id.slice(String(team.number).length + 5)] != null) continue;
-      setPath(team, id.slice(String(team.number).length + 5).split('.'), original.get(id));
-    }
     for (const key in mine) {
       if (!key.includes('.')) continue;
-      const id = team.number + '.raw.' + key;
-      const path = key.split('.');
-      let o = team;
-      for (let i = 0; i < path.length - 1 && o; i++) o = o[path[i]];
-      if (!o || typeof o[path[path.length - 1]] !== 'number') continue;
-      if (!original.has(id)) original.set(id, o[path[path.length - 1]]);
-      setPath(team, path, mine[key]);
-      done.push(team.number + ' ' + key + ' ' + mine[key]);
+      const r = resolve(team, key.split('.'));
+      const v = mine[key];
+      if (!r || typeof v !== 'number' || !isFinite(v)) continue;
+      set(r[0], r[1], v);
+      done.push(team.number + ' ' + key + ' ' + v);
     }
   }
   return done.join(', ');
-}
-function setPath(team, path, v) {
-  let o = team;
-  for (let i = 0; i < path.length - 1 && o; i++) o = o[path[i]];
-  if (o && typeof o[path[path.length - 1]] === 'number') o[path[path.length - 1]] = v;
 }
 self.addEventListener('message', (e) => {
   const d = e.data;

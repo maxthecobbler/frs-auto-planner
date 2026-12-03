@@ -58,6 +58,7 @@ details summary:hover { color: var(--gold-2); }
 details[open] summary { color: var(--gold); }
 details .grid { display: grid; grid-template-columns: 1fr 70px; gap: 4px 8px; margin-top: 6px; align-items: center; }
 details input { width: 100%; box-sizing: border-box; }
+details input[type='checkbox'] { width: auto; flex: none; margin: 0; }
 [data-resize] { align-self: flex-end; flex: none; width: 20px; height: 14px; border: 0; padding: 0;
   background: transparent; color: var(--muted); cursor: nwse-resize; touch-action: none; line-height: 12px; }
 .min .bd, .min [data-resize] { display: none; }
@@ -115,7 +116,7 @@ export function mountHud(runner: Runner, recorder: Recorder) {
         <div class="muted" style="margin-top:6px">Change your robot's numbers for your own Singleplayer matches. Multiplayer, Ranked and replays always use FRS's numbers.</div>
         <div class="muted" data-tweak-robot style="margin-top:6px;color:var(--text)"></div>
         <div class="grid" data-tweak-fields></div>
-        <label class="row" style="margin-top:6px" title="Every ball you shoot counts in your alliance's hub 1.5 s after it leaves the shooter, wherever it lands"><input type="checkbox" data-tweak-auto-score> Every shot scores (1.5 s after shooting)</label>
+        <label class="row" style="margin-top:8px;justify-content:flex-start" title="Every ball you shoot counts in your alliance's hub 1.5 s after it leaves the shooter, wherever it lands"><input type="checkbox" data-tweak-auto-score> Every shot scores (1.5 s after shooting)</label>
         <div class="row" style="margin-top:6px"><button class="b" data-tweak-reset>Reset to FRS</button></div>
         <div class="muted" data-tweak-msg style="margin-top:6px"></div>
       </details>
@@ -564,7 +565,14 @@ export function mountHud(runner: Runner, recorder: Recorder) {
     if (st.failed) [msg, tag] = [st.failed, ['error', 'bad']];
     else if (!changed) [msg, tag] = ["These are FRS's numbers for this robot.", null];
     else if (mode.kind !== 'singleplayer') [msg, tag] = ['Not in this match: tweaks only apply in Singleplayer.', ['off here', '']];
-    else if (st.applied && st.applied.split(', ').some((x) => x.startsWith(picked.number + ' '))) [msg, tag] = ['On in this match. Changes apply when the match (re)starts: press R.', ['on', 'on']];
+    else if (st.applied && st.applied.split(', ').some((x) => x.startsWith(picked.number + ' '))) {
+      const names: Record<string, string> = { fireRate: 'shooting', capacity: 'hopper', intakeRate: 'intake', maxSpeed: 'top speed', turnRate: 'turn rate' };
+      const items = st.applied
+        .split(', ')
+        .filter((x) => x.startsWith(picked.number + ' '))
+        .map((x) => x.slice(String(picked.number).length + 1).replace(/^(\w+) /, (m, k: string) => (names[k] ? names[k] + ' ' : m)));
+      [msg, tag] = [`On in this match: ${items.join(', ')}. Changes apply when the match (re)starts: press R.`, ['on', 'on']];
+    }
     else [msg, tag] = ['Starts with your next Singleplayer match (or press R to restart this one).', ['press R', '']];
     tweakMsg.textContent = msg;
     tweakMsg.style.color = st.failed ? '#fca5a5' : '';

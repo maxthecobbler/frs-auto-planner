@@ -168,19 +168,17 @@ const WITH_FIRE_RATE = [['feed', 'rate'], ['feed', 'glide'], ['feed', 'floorSpee
 const SCORE_AFTER = 1.5; // s
 let autoScore = false;
 let alliance = 'blue';
-let lastMatch = null;
 let matchHooked = false;
-let matchTime = null;
-const pending = [];
 function patchFuel(proto) {
   if (!proto || proto.__frsAuto || typeof proto.launch !== 'function') return;
   proto.__frsAuto = true;
   const launch = proto.launch;
+  // FRS builds matches ahead of time, so each match's state lives on its own balls (fuel).
   proto.launch = function (t, lin, ang, squash, axis, recover) {
     const r = launch.apply(this, arguments);
     try {
       const shot = squash !== 0 || recover !== 0;
-      if (autoScore && shot && matchTime !== null) pending.push({ ball: t, due: matchTime + SCORE_AFTER });
+      if (autoScore && shot && typeof this.__frsTime === 'number') (this.__frsPending || (this.__frsPending = [])).push({ ball: t, due: this.__frsTime + SCORE_AFTER });
     } catch (_) {}
     return r;
   };
@@ -190,9 +188,10 @@ function patchHub(hub, mine) {
   hub.__frsAuto = true;
   const step = hub.step;
   hub.step = function (t) {
-    if (typeof t === 'number') matchTime = t;
-    if (mine() && pending.length) {
-      const fuel = this.fuel;
+    const fuel = this.fuel;
+    if (typeof t === 'number') fuel.__frsTime = t;
+    const pending = fuel.__frsPending;
+    if (mine() && pending && pending.length) {
       for (let i = 0; i < pending.length; i++) {
         const p = pending[i];
         if (p.due > t) continue;
@@ -223,12 +222,9 @@ function hookMatches() {
       const create = v.create;
       v.create = function () {
         const g = create.apply(this, arguments);
-        lastMatch = g;
-        pending.length = 0;
-        matchTime = null;
         try { if (g && g.fuel) patchFuel(Object.getPrototypeOf(g.fuel)); } catch (_) {}
         try {
-          if (g && g.hubs) for (const side of ['blue', 'red']) patchHub(g.hubs[side], () => autoScore && lastMatch === g && side === alliance);
+          if (g && g.hubs) for (const side of ['blue', 'red']) patchHub(g.hubs[side], () => autoScore && side === alliance);
         } catch (_) {}
         return g;
       };

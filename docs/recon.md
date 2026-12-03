@@ -204,3 +204,8 @@ Physics runs in a WebAssembly worker, so these were measured by logging the matc
   - Balls get in through `takeIn(ball, t, x, y, z)`. It holds the ball, picks a lane from `z`, and refuses when that lane's pile is full. `count()` then records the crossing that scores, and the ball is let out later.
   - The copy notes each shooter `launch` with the match time. Our hub's `step` calls `takeIn` once 1.5 s have passed, unless the ball is already held (it went in) or carried. If the hub is full, it retries each step for up to 5 s.
   - Checked with a fake match; not yet in FRS.
+- **Fix (v47):**
+  - FRS builds matches ahead of time (`prepare` is sent several times), so the match you play isn't the last one created.
+  - v44 only scored for the last-created match, so nothing counted (user report: neutral zone, active hub, "every shot scores" listed).
+  - Pending shots and the match time now live on each match's own `fuel`.
+  - Scoring doesn't depend on where the shot came from: `board.crossing(hub, t, firstInactive, …)` gives points by phase.

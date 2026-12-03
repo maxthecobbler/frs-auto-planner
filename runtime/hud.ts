@@ -64,6 +64,9 @@ details input { width: 100%; box-sizing: border-box; }
 .box.min { height: auto !important; }
 .muted { color: var(--muted); font-size: 11px; }
 details .grid input.changed { border-color: var(--gold); color: var(--gold-2); }
+summary .tag { margin-left: 4px; padding: 0 6px; border-radius: 6px; font-size: 10px; font-weight: 700; color: var(--gold-ink); background: var(--gold); }
+summary .tag.on { background: #22c55e; color: #052e16; }
+summary .tag.bad { background: var(--ember); color: #fff; }
 `;
 
 export function mountHud(runner: Runner, recorder: Recorder) {
@@ -108,7 +111,7 @@ export function mountHud(runner: Runner, recorder: Recorder) {
         <div class="row" style="margin-top:6px"><select data-hidden-pick></select><button class="b go" data-hidden-play style="flex:none;padding:6px 12px">Play</button></div>
         <div class="muted" data-hidden-msg>Starts a Singleplayer match with it. Press R to restart as usual; your normal robot comes back when you leave the match.</div>
       </details>
-      <details data-tweaks hidden><summary>Robot tweaks</summary>
+      <details data-tweaks hidden><summary>Robot tweaks <span class="tag" data-tweak-tag hidden></span></summary>
         <div class="muted" style="margin-top:6px">Change your robot's numbers for your own Singleplayer matches. Multiplayer, Ranked and replays always use FRS's numbers.</div>
         <div class="muted" data-tweak-robot style="margin-top:6px;color:var(--text)"></div>
         <div class="grid" data-tweak-fields></div>
@@ -529,6 +532,7 @@ export function mountHud(runner: Runner, recorder: Recorder) {
   const tweakFields = $<HTMLDivElement>('[data-tweak-fields]');
   const tweakReset = $<HTMLButtonElement>('[data-tweak-reset]');
   const tweakMsg = $<HTMLDivElement>('[data-tweak-msg]');
+  const tweakTag = $<HTMLSpanElement>('[data-tweak-tag]');
   const tweakAutoScore = $<HTMLInputElement>('[data-tweak-auto-score]');
   tweakFields.innerHTML = TWEAKS.map(
     (t) => `<label for="frs-tw-${t.key}">${t.label}</label><input id="frs-tw-${t.key}" type="number" step="${t.step}" min="${t.min}" max="${t.max}" data-tweak="${t.key}">`,
@@ -556,13 +560,20 @@ export function mountHud(runner: Runner, recorder: Recorder) {
     const st = tweakStatus();
     const mode = readMode();
     let msg: string;
-    if (st.failed) msg = st.failed;
-    else if (!changed) msg = "These are FRS's numbers for this robot.";
-    else if (mode.kind !== 'singleplayer') msg = "Not in this match: tweaks only apply in Singleplayer.";
-    else if (st.applied && st.applied.split(', ').some((x) => x.startsWith(picked.number + ' '))) msg = 'On in this match. Changes apply when the match (re)starts: press R.';
-    else msg = 'Starts with your next Singleplayer match (or press R to restart this one).';
+    let tag: [string, string] | null;
+    if (st.failed) [msg, tag] = [st.failed, ['error', 'bad']];
+    else if (!changed) [msg, tag] = ["These are FRS's numbers for this robot.", null];
+    else if (mode.kind !== 'singleplayer') [msg, tag] = ['Not in this match: tweaks only apply in Singleplayer.', ['off here', '']];
+    else if (st.applied && st.applied.split(', ').some((x) => x.startsWith(picked.number + ' '))) [msg, tag] = ['On in this match. Changes apply when the match (re)starts: press R.', ['on', 'on']];
+    else [msg, tag] = ['Starts with your next Singleplayer match (or press R to restart this one).', ['press R', '']];
     tweakMsg.textContent = msg;
     tweakMsg.style.color = st.failed ? '#fca5a5' : '';
+    tweakTag.hidden = !tag;
+    if (tag) {
+      tweakTag.textContent = tag[0];
+      tweakTag.className = 'tag' + (tag[1] ? ' ' + tag[1] : '');
+      tweakTag.title = msg;
+    }
   };
   for (const inp of tweakInputs) {
     inp.addEventListener('change', () => {

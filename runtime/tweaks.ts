@@ -139,8 +139,39 @@ function apply() {
       o[f] = ok ? v : original.get(id);
       if (ok) done.push(team.number + ' ' + key + ' ' + v);
     }
+    // Balls only reach the shooter as fast as the feeder hands them up (feed.rate, about 40/s on
+    // 2910), so a faster shooting rate raises the feeder rate by the same factor.
+    const fire = team.shooter && original.get(team.number + '.fireRate');
+    if (team.feed && typeof team.feed.rate === 'number' && fire) {
+      const id = team.number + '.feed.rate';
+      if (!original.has(id)) original.set(id, team.feed.rate);
+      const k = team.shooter.fireRate / fire;
+      team.feed.rate = original.get(id) * Math.max(1, k);
+    }
+    // Extra "a.b.c" keys set any number in the robot's definition (for measuring; the panel doesn't send them).
+    const mine = patch[team.number] || {};
+    for (const id of original.keys()) {
+      if (!id.startsWith(team.number + '.raw.') || mine[id.slice(String(team.number).length + 5)] != null) continue;
+      setPath(team, id.slice(String(team.number).length + 5).split('.'), original.get(id));
+    }
+    for (const key in mine) {
+      if (!key.includes('.')) continue;
+      const id = team.number + '.raw.' + key;
+      const path = key.split('.');
+      let o = team;
+      for (let i = 0; i < path.length - 1 && o; i++) o = o[path[i]];
+      if (!o || typeof o[path[path.length - 1]] !== 'number') continue;
+      if (!original.has(id)) original.set(id, o[path[path.length - 1]]);
+      setPath(team, path, mine[key]);
+      done.push(team.number + ' ' + key + ' ' + mine[key]);
+    }
   }
   return done.join(', ');
+}
+function setPath(team, path, v) {
+  let o = team;
+  for (let i = 0; i < path.length - 1 && o; i++) o = o[path[i]];
+  if (o && typeof o[path[path.length - 1]] === 'number') o[path[path.length - 1]] = v;
 }
 self.addEventListener('message', (e) => {
   const d = e.data;

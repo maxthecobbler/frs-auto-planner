@@ -168,3 +168,4 @@ Physics runs in a WebAssembly worker, so these were measured by logging the matc
   - The first shot still comes about 0.8–1.0 s after pressing shoot (spin-up).
   - The panel's limit is 200.
   - At the FRS setting of 32 in Shift 1, with our hub inactive, the same load came out at only about 7–10 balls/s.
+- **Why it caps:** the shooter only fires balls that have reached the top of the feeder (`fire()` in the sim). The feeder hands balls up at `feed.rate` per second, which is 40 for 2910 and is the ceiling measured above. Robot tweaks now raise `feed.rate` by the same factor as a raised shooting rate. Not yet measured in a match.

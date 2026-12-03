@@ -44,7 +44,7 @@ FRS's code has robots its menu doesn't offer yet, like **254 no net** (Overload 
 
 ### Robot tweaks (Rebuilt, Singleplayer)
 
-The panel's **Robot tweaks** section changes your robot's numbers in your own Singleplayer matches: **shooting (balls/s)**, **hopper (balls)**, **intake (balls/s)**, **top speed** and **turn rate**. They're saved per robot. Changes apply when a match starts or restarts, so press R after changing one. **Reset to FRS** puts the robot's real numbers back. Multiplayer, Ranked and replays always use FRS's own numbers. Autos you run use the tweaked top speed and turn rate, so they still follow the planned path.
+The panel's **Robot tweaks** section changes your robot's numbers in your own Singleplayer matches: **shooting (balls/s)**, **hopper (balls)**, **intake (balls/s)**, **top speed** and **turn rate**. They're saved per robot. Changes apply when a match starts or restarts, so press R after changing one. **Reset to FRS** puts the robot's real numbers back. Multiplayer, Ranked and replays always use FRS's own numbers. Autos you run use the tweaked top speed and turn rate, so they still follow the planned path. Raising the shooting rate also speeds up the robot's feeder by the same amount, since the feeder (about 40 balls/s on 2910) is what caps shooting otherwise.
 
 ## Alliance partners
 

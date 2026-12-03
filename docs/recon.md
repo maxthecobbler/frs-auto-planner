@@ -189,3 +189,8 @@ Physics runs in a WebAssembly worker, so these were measured by logging the matc
   - The ball class is private, but the match class is exported (static `create`, prototype `classify`) and holds `match.fuel`. So the copy wraps `create` and patches the ball class's `launch` and `applyAir` (run before every physics substep).
   - A launched ball drops `FUEL` from its collision filter. It gets its groups back when it is coming down below 1.2 m, is caught or held, or after 3 s.
   - Checked with a fake match class. Not yet measured in FRS.
+- **Every shot goes in (v42; replaces "shots pass through balls"):**
+  - Only two callers use `fuel.launch`: the shooter (`squash` > 0, `recover` = squeeze.recover) and the hub letting balls out (`0, [0,1,0], 0`).
+  - The hub (`match.hubs[alliance]`, class with `cx`/`cz`) catches any ball within ±0.6 m of its centre, between its throat height and capture height.
+  - Each shot gets a target 2.4 m above the hub centre. Before every substep (`applyAir`) its velocity is set to the ballistic one that reaches the target in the time left (gravity from `pw.world.gravity`). Within 0.1 m of the target it drops straight down.
+  - Checked against a simulated ball with drag: hits from 3 m, from across the field and from right beside the hub. Not yet measured in FRS.

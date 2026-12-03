@@ -12,8 +12,8 @@ import { GAME, readMode } from './game';
 type Any = any;
 
 export type TweakKey = 'fireRate' | 'capacity' | 'intakeRate' | 'maxSpeed' | 'turnRate';
-/** 1 = this robot's shots pass through other balls until they come down (see copyCode). */
-export type SavedKey = TweakKey | 'ghostShots';
+/** 1 = every shot this robot takes is steered into our hub (see copyCode). */
+export type SavedKey = TweakKey | 'autoScore';
 export type Tweaks = Partial<Record<SavedKey, number>>;
 
 export const TWEAKS: { key: TweakKey; label: string; step: number; min: number; max: number; path: [string, ...string[]] }[] = [
@@ -57,7 +57,7 @@ export function setTweak(team: number, key: SavedKey, value: number | null) {
 
 export function clearTweaks(team: number) {
   for (const t of TWEAKS) setTweak(team, t.key, null);
-  setTweak(team, 'ghostShots', null);
+  setTweak(team, 'autoScore', null);
 }
 
 const hasAny = () => Object.keys(all).length > 0;
@@ -151,47 +151,55 @@ function set(o, f, v) {
 // proportionally more motor (shooter.motors.count) to keep up. A faster shooting rate scales all
 // of these by the same factor.
 const WITH_FIRE_RATE = [['feed', 'rate'], ['feed', 'glide'], ['feed', 'floorSpeed'], ['feed', 'floorAccel'], ['shooter', 'motors', 'count']];
-// Shots that pass through other balls. FRS's ball class is private to its match module, so wrap
-// the exported match class's create() and patch the ball class through the first match's
-// \`fuel\`. A shot ball (fuel.launch) gets a collision filter without other balls; once it is
-// coming down below 1.2 m (into the hub or onto the carpet), is caught, or has flown 3 s, it gets
-// FRS's normal groups back.
-let ghost = false;
+// Every shot scores. FRS's ball class is private to its match module, so wrap the exported match
+// class's create() and patch the ball class through the first match's \`fuel\`. A robot's shot
+// (fuel.launch from the shooter; the hub's own exits pass squash 0 and recover 0) gets a target
+// above the centre of our alliance's hub. Before every physics substep (applyAir) the ball's
+// velocity is set to the ballistic one that reaches the target in the time left, which also undoes
+// drag and bumps; right above the hub it drops straight in.
+let autoScore = false;
+let alliance = 'blue';
+let lastMatch = null;
 let matchHooked = false;
+const AIM_HEIGHT = 2.4; // m: above the hub's opening (1.83 m), so the ball falls in from the top
 function patchFuel(proto) {
   if (!proto || proto.__frsAuto || typeof proto.launch !== 'function' || typeof proto.applyAir !== 'function') return;
   proto.__frsAuto = true;
   const launch = proto.launch, applyAir = proto.applyAir;
-  proto.launch = function (t) {
+  proto.launch = function (t, lin, ang, squash, axis, recover) {
     const r = launch.apply(this, arguments);
     try {
-      if (ghost && !this.carried[t] && !this.held[t]) {
-        const g = this.looseGroups, mem = g >>> 16, fil = g & 0xffff;
-        const fly = (((mem & 0xffff) << 16) | (fil & ~mem & 0xffff)) >>> 0;
-        const c = this.colliders[t];
-        c.setCollisionGroups(fly);
-        c.setSolverGroups(fly);
-        (this.__frsFlying || (this.__frsFlying = new Map())).set(t, 0);
+      const hub = lastMatch && lastMatch.hubs && lastMatch.hubs[alliance];
+      const shot = squash !== 0 || recover !== 0;
+      if (autoScore && shot && hub && typeof hub.cx === 'number' && !this.carried[t] && !this.held[t]) {
+        const p = this.bodies[t].translation();
+        const d = Math.hypot(hub.cx - p.x, hub.cz - p.z);
+        (this.__frsAim || (this.__frsAim = new Map())).set(t, { age: 0, end: Math.min(2, Math.max(0.7, 0.5 + d / 8)), x: hub.cx, y: AIM_HEIGHT, z: hub.cz });
       }
     } catch (_) {}
     return r;
   };
   proto.applyAir = function (dt) {
-    const m = this.__frsFlying;
+    const m = this.__frsAim;
     if (m && m.size) {
       const step = typeof dt === 'number' && dt > 0 && dt < 0.1 ? dt : 1 / 240;
-      for (const [t, age] of m) {
+      let gy = -9.81;
+      try { const g = this.pw.world.gravity; if (g && typeof g.y === 'number') gy = g.y; } catch (_) {}
+      for (const [t, a] of m) {
         try {
+          a.age += step;
+          if (a.age > 4 || this.carried[t] || this.held[t]) { m.delete(t); continue; }
           const b = this.bodies[t], p = b.translation(), v = b.linvel();
-          const done = age > 3 || this.carried[t] || this.held[t] || (v.y < 0 && p.y < 1.2);
-          if (!done) { m.set(t, age + step); continue; }
-          m.delete(t);
-          if (!this.carried[t] && !this.held[t]) {
-            const g = this.slipping[t] ? this.slipGroups : this.looseGroups;
-            const c = this.colliders[t];
-            c.setCollisionGroups(g);
-            c.setSolverGroups(g);
+          const dx = a.x - p.x, dy = a.y - p.y, dz = a.z - p.z, h = Math.hypot(dx, dz);
+          if (h < 0.1 && dy > -0.6 && dy < 0.4) {
+            // right above the hub: drop straight in
+            b.setLinvel({ x: 0, y: Math.min(v.y, -1.5), z: 0 }, true);
+            m.delete(t);
+            continue;
           }
+          let left = a.end - a.age;
+          if (left < 0.12) { a.end = a.age + 0.3; left = 0.3; }
+          b.setLinvel({ x: dx / left, y: (dy - 0.5 * gy * left * left) / left, z: dz / left }, true);
         } catch (_) { m.delete(t); }
       }
     }
@@ -210,6 +218,7 @@ function hookMatches() {
       const create = v.create;
       v.create = function () {
         const g = create.apply(this, arguments);
+        lastMatch = g;
         try { if (g && g.fuel) patchFuel(Object.getPrototypeOf(g.fuel)); } catch (_) {}
         return g;
       };
@@ -225,10 +234,10 @@ function apply() {
   // back to FRS's numbers
   while (touched.length) { const [o, f] = touched.pop(); o[f] = original.get(o).get(f); }
   const done = [];
-  ghost = false;
-  for (const n in patch) if (patch[n] && patch[n].ghostShots) ghost = true;
-  const hooked = ghost && hookMatches();
-  for (const n in patch) if (patch[n] && patch[n].ghostShots) done.push(n + (hooked ? ' shots pass through balls' : ' shots pass through balls (not available)'));
+  autoScore = false;
+  for (const n in patch) if (patch[n] && patch[n].autoScore) autoScore = true;
+  const hooked = autoScore && hookMatches();
+  for (const n in patch) if (patch[n] && patch[n].autoScore) done.push(n + (hooked ? ' every shot scores' : ' every shot scores (not available)'));
   for (const team of R) {
     const mine = patch[team.number];
     if (!mine) continue;
@@ -278,7 +287,11 @@ self.addEventListener('message', (e) => {
   const d = e.data;
   if (!d || typeof d !== 'object') return;
   if (d.t === 'frsAutoPatch') { patch = d.patch || {}; e.stopImmediatePropagation(); return; }
-  if (d.t === 'prepare' || d.t === 'create') { self.postMessage({ t: 'frsAutoApplied', r: apply() }); return; }
+  if (d.t === 'prepare' || d.t === 'create') {
+    if (d.alliance === 'blue' || d.alliance === 'red') alliance = d.alliance;
+    self.postMessage({ t: 'frsAutoApplied', r: apply() });
+    return;
+  }
   // online and replay matches always run on FRS's own numbers
   if (d.t === 'predict' || d.t === 'rollback' || d.t === 'warmOnline') { patch = {}; apply(); }
 });

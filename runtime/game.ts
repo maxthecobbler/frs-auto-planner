@@ -2,6 +2,7 @@
 // see docs/recon.md. All functions fail closed (return null / throw a readable Error).
 import { GAMES, SIDE_OFFSET, gameFromHost, simToField, type GameDef, type Pose } from '../shared/field';
 import type { DriveFrame } from '../shared/stick';
+import { TWEAKS, tweaksFor, type Tweaks } from './tweaks';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Any = any;
@@ -377,6 +378,26 @@ export async function playHiddenRobot(team: number): Promise<string | null> {
   return null;
 }
 
+// ---------- robot tweaks ----------
+
+/** The robot picked in FRS right now (Singleplayer pick, or the one in the match), with FRS's own numbers. */
+export function pickedRobot(): { number: number; label: string; defaults: Required<Tweaks> } | null {
+  findStores();
+  const team = gameState()?.team;
+  const t: Any = roster?.find((entry) => entry.number === team);
+  if (!t) return null;
+  const defaults = {} as Required<Tweaks>;
+  for (const k of TWEAKS) {
+    let o = t;
+    for (const p of k.path) o = o?.[p];
+    if (typeof o !== 'number') return null;
+    defaults[k.key] = o;
+  }
+  const s = t.shownAs;
+  const label = s?.label ?? (s ? `${s.number ?? t.number}${s.version ? ' ' + s.version : ''}` : String(t.number));
+  return { number: t.number, label: `${label} · ${t.robotName}`, defaults };
+}
+
 /** Both singleplayer and multiplayer publish a robot snapshot in the match view. */
 export function readDriverDisplay(kind: 'singleplayer' | 'multiplayer') {
   findStores();
@@ -385,7 +406,10 @@ export function readDriverDisplay(kind: 'singleplayer' | 'multiplayer') {
     : Array.isArray(robots) ? robots.find((r: Any) => r.local === true) : null;
   const team = local?.team ?? (kind === 'singleplayer' ? gameState()?.team : null);
   const profile = roster?.find(entry => entry.number === team);
-  const feel = profile?.drive?.feel;
+  const base = profile?.drive?.feel;
+  // Robot tweaks change the robot in Singleplayer, so the auto has to use the tweaked speeds too.
+  const tw = kind === 'singleplayer' && team != null ? tweaksFor(team) : {};
+  const feel = base ? { maxSpeed: tw.maxSpeed ?? base.maxSpeed, turnRate: tw.turnRate ?? base.turnRate } : null;
   // FRS maps full translation to maxSpeed and full rotation to 45% of turnRate.
   const driveRates = feel && Number.isFinite(feel.maxSpeed) && feel.maxSpeed > 0
     && Number.isFinite(feel.turnRate) && feel.turnRate > 0

@@ -7,7 +7,8 @@ import type { Runner } from './runner';
 import type { Recorder } from './recorder';
 import { store } from './storage';
 import { syncFromPlanner } from './sync';
-import { GAME, hiddenRobotBlocker, hiddenRobots, playHiddenRobot, readDriverDisplay, readFuel, readMode, readPhase, robotInfo } from './game';
+import { GAME, hiddenRobotBlocker, hiddenRobots, pickedRobot, playHiddenRobot, readDriverDisplay, readFuel, readMode, readPhase, robotInfo } from './game';
+import { TWEAKS, clearTweaks, setTweak, tweakStatus, tweaksFor, type TweakKey } from './tweaks';
 
 declare const __BUILD_VERSION__: string;
 
@@ -62,6 +63,7 @@ details input { width: 100%; box-sizing: border-box; }
 .min .bd, .min [data-resize] { display: none; }
 .box.min { height: auto !important; }
 .muted { color: var(--muted); font-size: 11px; }
+details .grid input.changed { border-color: var(--gold); color: var(--gold-2); }
 `;
 
 export function mountHud(runner: Runner, recorder: Recorder) {
@@ -105,6 +107,13 @@ export function mountHud(runner: Runner, recorder: Recorder) {
         <div class="muted" style="margin-top:6px">Robots in FRS's code that its menu doesn't offer yet. They're unreleased, so they may change or have bugs. Singleplayer only.</div>
         <div class="row" style="margin-top:6px"><select data-hidden-pick></select><button class="b go" data-hidden-play style="flex:none;padding:6px 12px">Play</button></div>
         <div class="muted" data-hidden-msg>Starts a Singleplayer match with it. Press R to restart as usual; your normal robot comes back when you leave the match.</div>
+      </details>
+      <details data-tweaks hidden><summary>Robot tweaks</summary>
+        <div class="muted" style="margin-top:6px">Change your robot's numbers for your own Singleplayer matches. Multiplayer, Ranked and replays always use FRS's numbers.</div>
+        <div class="muted" data-tweak-robot style="margin-top:6px;color:var(--text)"></div>
+        <div class="grid" data-tweak-fields></div>
+        <div class="row" style="margin-top:6px"><button class="b" data-tweak-reset>Reset to FRS</button></div>
+        <div class="muted" data-tweak-msg style="margin-top:6px"></div>
       </details>
       <details data-load><summary>Load routine</summary>
         <div style="margin-top:6px"><textarea data-json placeholder="Paste a routine from the FRS Auto planner (Copy routine)…"></textarea></div>
@@ -513,11 +522,73 @@ export function mountHud(runner: Runner, recorder: Recorder) {
   });
   let hiddenAt = 0;
 
+  // robot tweaks (Rebuilt, Singleplayer)
+  const tweakBox = $<HTMLDetailsElement>('[data-tweaks]');
+  const tweakRobot = $<HTMLDivElement>('[data-tweak-robot]');
+  const tweakFields = $<HTMLDivElement>('[data-tweak-fields]');
+  const tweakReset = $<HTMLButtonElement>('[data-tweak-reset]');
+  const tweakMsg = $<HTMLDivElement>('[data-tweak-msg]');
+  tweakFields.innerHTML = TWEAKS.map(
+    (t) => `<label for="frs-tw-${t.key}">${t.label}</label><input id="frs-tw-${t.key}" type="number" step="${t.step}" min="${t.min}" max="${t.max}" data-tweak="${t.key}">`,
+  ).join('');
+  const tweakInputs = [...tweakFields.querySelectorAll<HTMLInputElement>('[data-tweak]')];
+  let tweakTeam: number | null = null;
+  const updateTweaks = () => {
+    const picked = GAME.id === 'rebuilt' ? pickedRobot() : null;
+    tweakBox.hidden = !picked;
+    if (!picked) return;
+    tweakTeam = picked.number;
+    const mine = tweaksFor(picked.number);
+    tweakRobot.textContent = picked.label;
+    for (const inp of tweakInputs) {
+      const k = inp.dataset.tweak as TweakKey;
+      const v = mine[k];
+      inp.placeholder = String(picked.defaults[k]);
+      inp.title = `FRS: ${picked.defaults[k]}`;
+      inp.classList.toggle('changed', v != null);
+      if (root.activeElement !== inp) inp.value = v != null ? String(v) : String(picked.defaults[k]);
+    }
+    const changed = Object.keys(mine).length > 0;
+    tweakReset.disabled = !changed;
+    const st = tweakStatus();
+    const mode = readMode();
+    let msg: string;
+    if (st.failed) msg = st.failed;
+    else if (!changed) msg = "These are FRS's numbers for this robot.";
+    else if (mode.kind !== 'singleplayer') msg = "Not in this match: tweaks only apply in Singleplayer.";
+    else if (st.applied && st.applied.split(', ').some((x) => x.startsWith(picked.number + ' '))) msg = 'On in this match. Changes apply when the match (re)starts: press R.';
+    else msg = 'Starts with your next Singleplayer match (or press R to restart this one).';
+    tweakMsg.textContent = msg;
+    tweakMsg.style.color = st.failed ? '#fca5a5' : '';
+  };
+  for (const inp of tweakInputs) {
+    inp.addEventListener('change', () => {
+      if (tweakTeam == null) return;
+      const k = inp.dataset.tweak as TweakKey;
+      const def = TWEAKS.find((t) => t.key === k)!;
+      const base = pickedRobot()?.defaults[k];
+      const v = parseFloat(inp.value);
+      if (!Number.isFinite(v) || v === base) setTweak(tweakTeam, k, null);
+      else setTweak(tweakTeam, k, Math.min(def.max, Math.max(def.min, v)));
+      updateTweaks();
+    });
+  }
+  tweakReset.addEventListener('click', () => {
+    if (tweakTeam != null) clearTweaks(tweakTeam);
+    for (const inp of tweakInputs) inp.blur();
+    updateTweaks();
+  });
+
   const iv = setInterval(() => {
     if (performance.now() - hiddenAt > 1000) {
       hiddenAt = performance.now();
       try {
         updateHidden();
+      } catch {
+        /* ignore */
+      }
+      try {
+        updateTweaks();
       } catch {
         /* ignore */
       }

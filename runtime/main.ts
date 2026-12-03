@@ -3,6 +3,7 @@
 import { attach } from './game';
 import { gameFromHost } from '../shared/field';
 import { installPad } from './pad';
+import { installTweaks } from './tweaks';
 import { Runner } from './runner';
 import { Recorder } from './recorder';
 import { loadRoutines, mountHud } from './hud';
@@ -93,6 +94,7 @@ async function boot() {
     return;
   }
   installPad();
+  installTweaks();
   if (embed) {
     try {
       loadRoutines(embed);

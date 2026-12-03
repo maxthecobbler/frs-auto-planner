@@ -42,6 +42,10 @@ Taking over: press any key (Esc works) or touch a real controller, and the runti
 
 FRS's code has robots its menu doesn't offer yet, like **254 no net** (Overload with a solid top instead of the net, and a 50-ball hopper). FRS only lists them on its own development sites. The panel's **Hidden robots** section lists them and **Play** starts a Singleplayer match with one. Press R to restart as usual; your normal robot comes back when you leave the match. They're unreleased, so FRS may change or remove them, and the button is off in Multiplayer, Ranked and online rooms.
 
+### Robot tweaks (Rebuilt, Singleplayer)
+
+The panel's **Robot tweaks** section changes your robot's numbers in your own Singleplayer matches: **shooting (balls/s)**, **hopper (balls)**, **intake (balls/s)**, **top speed** and **turn rate**. They're saved per robot. Changes apply when a match starts or restarts, so press R after changing one. **Reset to FRS** puts the robot's real numbers back. Multiplayer, Ranked and replays always use FRS's own numbers. Autos you run use the tweaked top speed and turn rate, so they still follow the planned path.
+
 ## Alliance partners
 
 Make an auto for each partner robot (**New auto**, pick its robot), then open your own auto and choose them under **Alliance partners**. Their paths show dashed in blue and pink, their robots play along on the timeline, and each one waits where its auto ends. A red **!** on the field marks each spot where two robots would touch at the same moment, using each robot's size and its expanded hopper. Click a line in the panel to jump to that moment. Partners only matter in the planner; the bookmark runs just your own auto.

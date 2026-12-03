@@ -148,3 +148,9 @@ Physics runs in a WebAssembly worker, so these were measured by logging the matc
   - A separate list for a `hopper` test branch has 20 robots (no 118, 9496, 5460).
   - Starting one: the game store's `setTeam(25401)` then `startMatch()` from the title screen works in Singleplayer; `restartMatch` keeps it. `setTeam` changes the saved pick, so the panel puts the old pick back when the match ends.
 
+## Match worker and robot tweaks (Rebuilt, FRS v52, added 2026-12-02)
+- The match runs in a Web Worker named `rebuilt-sim`, made by FRS's turbopack worker bootstrap (`turbopack-worker-*.js#params=[chunks, suffix, basePath, …]`). FRS creates it once when the Rebuilt menu loads and never replaces it.
+- The worker has its own copy of the roster (`ALL_TEAMS`). It builds the robot from it when a match is set up: `shooter.fireRate`, `hopper.capacity`, `intake.rate` and `drive.feel.{maxSpeed, turnRate}` are read then. Changing the page's roster does nothing.
+- Messages from the page use `t`. Singleplayer sends `prepare` (on the Singleplayer screen, again on changes) and `create` (match start and R). Online matches send `predict`, replays `rollback`. `event: "event"` is set on normal Singleplayer matches; it is not a tournament flag.
+- **Robot tweaks** (`runtime/tweaks.ts`): on the next `prepare`/`create`, the panel starts a copy of the same worker from a `blob:` URL with a listener in front, and sends FRS's messages to it instead. The copy must resolve fetches against the FRS origin, or the game engine (`frs_match.wasm`) fails to load. Before each `prepare`/`create` it gets `{t: "frsAutoPatch"}` with the tweaks (empty outside Singleplayer) and edits its roster. If the roster module isn't loaded yet, it loads it through the turbopack context (`ctx.M` factories, `ctx.r`).
+- Measured on 2910: shooting 2/s instead of 32 emptied 8 balls in about 4 s instead of about 1 s. Top speed 2 m/s gave 2.07 m/s instead of 4.69 m/s at full stick.

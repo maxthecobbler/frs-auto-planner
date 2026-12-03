@@ -154,3 +154,17 @@ Physics runs in a WebAssembly worker, so these were measured by logging the matc
 - Messages from the page use `t`. Singleplayer sends `prepare` (on the Singleplayer screen, again on changes) and `create` (match start and R). Online matches send `predict`, replays `rollback`. `event: "event"` is set on normal Singleplayer matches; it is not a tournament flag.
 - **Robot tweaks** (`runtime/tweaks.ts`): on the next `prepare`/`create`, the panel starts a copy of the same worker from a `blob:` URL with a listener in front, and sends FRS's messages to it instead. The copy must resolve fetches against the FRS origin, or the game engine (`frs_match.wasm`) fails to load. Before each `prepare`/`create` it gets `{t: "frsAutoPatch"}` with the tweaks (empty outside Singleplayer) and edits its roster. If the roster module isn't loaded yet, it loads it through the turbopack context (`ctx.M` factories, `ctx.r`).
 - Measured on 2910: shooting 2/s instead of 32 emptied 8 balls in about 4 s instead of about 1 s. Top speed 2 m/s gave 2.07 m/s instead of 4.69 m/s at full stick.
+- **Raising the shooting rate** (2910, full hopper of 44–55 balls, fired from about (-6.5, -1.4) in sim coordinates during Auto/transition, Dec 2 2026). The rate is measured between 80% and 20% of the load:
+
+  | Setting | Fired (balls/s) |
+  |---|---|
+  | 32 (FRS) | 29.9 |
+  | 48 | 41.2 |
+  | 64 | 42.7 |
+  | 128 | 39.8 |
+  | 200 | 41.3 |
+
+  - Raising the setting helps up to about 40–43 balls/s. Above that, the robot can't feed balls to the shooter any faster.
+  - The first shot still comes about 0.8–1.0 s after pressing shoot (spin-up).
+  - The panel's limit is 200.
+  - At the FRS setting of 32 in Shift 1, with our hub inactive, the same load came out at only about 7–10 balls/s.

@@ -103,6 +103,9 @@ const PATHS = ${paths};
 // This copy runs from a blob: URL, so resolve FRS's site-relative fetches (the game engine) on FRS's site.
 const realFetch = self.fetch;
 self.fetch = function (x, o) { if (!(x instanceof Request)) x = new URL(String(x), ORIGIN); return realFetch.call(self, x, o); };
+// ...and FRS's code chunks that load later (e.g. the TypeScript engine)
+const realImport = self.importScripts;
+self.importScripts = function () { return realImport.apply(self, Array.prototype.map.call(arguments, (x) => new URL(String(x), ORIGIN).toString())); };
 let patch = {};
 let ctx = null;
 function roster() {
@@ -169,6 +172,8 @@ const SCORE_AFTER = 1.5; // s
 let autoScore = false;
 let alliance = 'blue';
 let matchHooked = false;
+// counters for the panel's debug readout (frsAutoDebug)
+const dbg = { matches: 0, launches: 0, shots: 0, queued: 0, due: 0, takeIn: 0, taken: 0, wentIn: 0, carried: 0, full: 0, error: '' };
 function patchFuel(proto) {
   if (!proto || proto.__frsAuto || typeof proto.launch !== 'function') return;
   proto.__frsAuto = true;
@@ -178,8 +183,10 @@ function patchFuel(proto) {
     const r = launch.apply(this, arguments);
     try {
       const shot = squash !== 0 || recover !== 0;
-      if (autoScore && shot && typeof this.__frsTime === 'number') (this.__frsPending || (this.__frsPending = [])).push({ ball: t, due: this.__frsTime + SCORE_AFTER });
-    } catch (_) {}
+      dbg.launches++;
+      if (shot) dbg.shots++;
+      if (autoScore && shot && typeof this.__frsTime === 'number') { (this.__frsPending || (this.__frsPending = [])).push({ ball: t, due: this.__frsTime + SCORE_AFTER }); dbg.queued++; }
+    } catch (e) { dbg.error = String(e && e.message); }
     return r;
   };
 }
@@ -197,14 +204,18 @@ function patchHub(hub, mine) {
         if (p.due > t) continue;
         try {
           // already in a hub (it went in by itself), or picked up by a robot: nothing to do
-          if (fuel.isHeld(p.ball) || fuel.isCarried(p.ball)) { pending.splice(i--, 1); continue; }
+          dbg.due++;
+          if (fuel.isHeld(p.ball)) { dbg.wentIn++; pending.splice(i--, 1); continue; }
+          if (fuel.isCarried(p.ball)) { dbg.carried++; pending.splice(i--, 1); continue; }
           // spread over the hub's 4 lanes, entering just inside the opening
           const lane = (p.ball % 4) - 1.5;
           const before = this.inside.length;
+          dbg.takeIn++;
           this.takeIn(p.ball, t, this.cx, 1.5, this.cz + lane * 0.15);
-          if (this.inside.length > before || fuel.isHeld(p.ball) || t - p.due > 5) pending.splice(i--, 1);
-          // otherwise the hub is full right now: try again next step
-        } catch (_) { pending.splice(i--, 1); }
+          if (this.inside.length > before) { dbg.taken++; pending.splice(i--, 1); }
+          else if (fuel.isHeld(p.ball) || t - p.due > 5) pending.splice(i--, 1);
+          else dbg.full++; // the hub is full right now: try again next step
+        } catch (e) { dbg.error = String(e && e.message); pending.splice(i--, 1); }
       }
     }
     return step.apply(this, arguments);
@@ -220,12 +231,18 @@ function hookMatches() {
       let v; try { v = e[k]; } catch (_) { continue; }
       if (typeof v !== 'function' || typeof v.create !== 'function' || !v.prototype || typeof v.prototype.classify !== 'function') continue;
       const create = v.create;
-      v.create = function () {
-        const g = create.apply(this, arguments);
+      // MatchSim.create is async (it waits for the game engine): patch the match once it exists.
+      const patchMatch = (g) => {
+        dbg.matches++;
         try { if (g && g.fuel) patchFuel(Object.getPrototypeOf(g.fuel)); } catch (_) {}
         try {
           if (g && g.hubs) for (const side of ['blue', 'red']) patchHub(g.hubs[side], () => autoScore && side === alliance);
         } catch (_) {}
+      };
+      v.create = function () {
+        const g = create.apply(this, arguments);
+        if (g && typeof g.then === 'function') g.then(patchMatch, () => {});
+        else patchMatch(g);
         return g;
       };
       matchHooked = true;
@@ -243,7 +260,7 @@ function apply() {
   autoScore = false;
   for (const n in patch) if (patch[n] && patch[n].autoScore) autoScore = true;
   const hooked = autoScore && hookMatches();
-  for (const n in patch) if (patch[n] && patch[n].autoScore) done.push(n + (hooked ? ' every shot scores' : ' every shot scores (not available)'));
+  for (const n in patch) if (patch[n] && patch[n].autoScore) done.push(n + (hooked ? ' every shot scores (TypeScript engine)' : ' every shot scores (not available)'));
   for (const team of R) {
     const mine = patch[team.number];
     if (!mine) continue;
@@ -293,9 +310,14 @@ self.addEventListener('message', (e) => {
   const d = e.data;
   if (!d || typeof d !== 'object') return;
   if (d.t === 'frsAutoPatch') { patch = d.patch || {}; e.stopImmediatePropagation(); return; }
+  if (d.t === 'frsAutoDebug') { self.postMessage({ t: 'frsAutoDebugReply', d: { ...dbg, autoScore, alliance, matchHooked } }); e.stopImmediatePropagation(); return; }
   if (d.t === 'prepare' || d.t === 'create') {
     if (d.alliance === 'blue' || d.alliance === 'red') alliance = d.alliance;
     self.postMessage({ t: 'frsAutoApplied', r: apply() });
+    // Singleplayer normally runs on FRS's compiled engine (frs_match.wasm), which can't be reached
+    // from here. FRS still ships its TypeScript engine ("TS (Rapier)"), used for any engine other
+    // than "wasm": run the match on that one so every shot can be scored.
+    if (autoScore && d.engine === 'wasm') d.engine = 'ts';
     return;
   }
   // online and replay matches always run on FRS's own numbers
@@ -356,6 +378,10 @@ function swap(hook: SimHook, sim: Worker): boolean {
   }
   (copy as Any).__frsAuto = true;
   copy.onmessage = (e: MessageEvent) => {
+    if (e.data && e.data.t === 'frsAutoDebugReply') {
+      (hook as Any).debug = e.data.d;
+      return;
+    }
     if (e.data && e.data.t === 'frsAutoApplied') {
       hook.applied = String(e.data.r ?? '');
       return;

@@ -209,3 +209,14 @@ Physics runs in a WebAssembly worker, so these were measured by logging the matc
   - v44 only scored for the last-created match, so nothing counted (user report: neutral zone, active hub, "every shot scores" listed).
   - Pending shots and the match time now live on each match's own `fuel`.
   - Scoring doesn't depend on where the shot came from: `board.crossing(hub, t, firstInactive, …)` gives points by phase.
+- **Why v42–v47 did nothing, and the fix (v48, tested in FRS Dec 3 2026):**
+  - Singleplayer matches run on FRS's compiled engine (`engine: "wasm"`, `fs_*` exports of `frs_match.wasm`). The JS only builds each robot's config for it (`iJ(team, …)`), which is why the number tweaks work.
+  - The compiled engine has no calls to move balls or add points.
+  - The worker picks the engine with `"wasm" === engine ? compiled : TypeScript (Rapier, \`MatchSim\`)`. So with "every shot scores" on, the copy changes `engine` to `"ts"` on `prepare`/`create`.
+  - `MatchSim.create` is async, so the copy patches the match after the promise resolves.
+  - The TypeScript engine loads an extra chunk with `importScripts("/_next/…")`, so the copy resolves `importScripts` against FRS's site too.
+  - Measured with 2910, 8 preloaded balls, Auto:
+    - Neutral zone: 8 of 8 shots handed to the hub at 1.5 s, and the score went 0 → 10 within about 3.5 s.
+    - Alliance zone: 7 went in by themselves, 1 handed over.
+    - Without the option, neutral-zone shots scored 1.
+  - The copy answers `{t: "frsAutoDebug"}` with counters (matches, shots, queued, handed over, went in, hub full).

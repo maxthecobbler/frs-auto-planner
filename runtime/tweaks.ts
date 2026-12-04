@@ -22,7 +22,7 @@ export type BallKey = 'fuelCount' | 'preload';
 
 /** FRS's own numbers: 504 FUEL in a match, 8 preloaded (G303). */
 export const BALLS: { key: BallKey; label: string; min: number; max: number; normal: number; hint: string }[] = [
-  { key: 'fuelCount', label: 'Balls on field', min: 10, max: 2000, normal: 504, hint: 'Extra balls are laid out on the carpet across the field. Lots of balls slow the game down.' },
+  { key: 'fuelCount', label: 'Balls on field', min: 10, max: 2000, normal: 504, hint: 'Up to 504 runs at normal speed. Above 504, the extra balls are laid out on the carpet and the match runs on FRS\'s slower TypeScript engine.' },
   { key: 'preload', label: 'Balls preloaded', min: 0, max: 500, normal: 8, hint: 'Balls in your robot at the start. More than 8 fills the hopper as far as it goes.' },
 ];
 export type Tweaks = Partial<Record<SavedKey, number>>;
@@ -188,7 +188,12 @@ let matchHooked = false;
 // More balls: the match options FRS builds for Singleplayer (504 FUEL, 8 preloaded) are changed
 // just before the match is created. FRS's rooms already pass these two numbers; preloading more
 // than 8 needs its "full hopper" rule, so the normal match rules go along with it.
+// FRS's compiled engine (frs_match.wasm) takes the preload and fewer FUEL, but not more than 504
+// ("not ported"), so only a bigger field (or Every shot scores) needs the slower TypeScript engine.
+const WASM_MAX_FUEL = 504;
 let ts = false; // run this match on FRS's TypeScript engine
+let wasmHooked = false;
+let lastApplied = '';
 let fieldBalls = 0; // 0 = FRS's count
 let preloadBalls = -1; // -1 = FRS's 8
 const MATCH_RULES = { mode: 'match', fouls: true, foulsOff: 0, matchSeconds: 160, rankingPoints: true, autoRp: 0, towerRp: true, eventRp: null, hpAccuracy: 'real', hpUnloads: true, preload: 8, blackout: false, blackoutTags: true, practice: false, practiceBrownout: true, practiceBattery: 'used', practiceBeaching: true, practiceIntakeHits: true, voice: 0, hideScoreBar: false, uniqueRobots: false, hideOpponentRobots: false, hostSeesAll: false, camera: 'drivers', lockStation: false, blockadePens: false, blockadeWays: false };
@@ -199,7 +204,7 @@ function adjustOptions(o) {
   if (fieldBalls > 0) o.fuelCount = fieldBalls;
   if (preloadBalls >= 0) {
     r.preload = preloadBalls;
-    if (preloadBalls > 8) o.rules = { ...(o.rules || MATCH_RULES), preload: 'full' };
+    if (preloadBalls > 8) o.rules = { ...(o.rules || { ...MATCH_RULES, mode: o.freeplay ? 'freeplay' : 'match' }), preload: 'full' };
   }
   dbg.adjusted++;
 }
@@ -283,6 +288,50 @@ function hookMatches() {
   }
   return false;
 }
+// The compiled engine's class (exported by FRS's sim module; it has matchData() and create(options)).
+function hookWasm() {
+  if (wasmHooked) return true;
+  if (!ctx || !ctx.c) return false;
+  const find = () => {
+    for (const mod of ctx.c.values()) {
+      let e; try { e = mod && mod.exports; } catch (_) { continue; }
+      if (!e || typeof e !== 'object') continue;
+      for (const k of Object.keys(e)) {
+        let v; try { v = e[k]; } catch (_) { continue; }
+        if (typeof v === 'function' && v.prototype && typeof v.prototype.matchData === 'function' && typeof v.prototype.create === 'function') return v;
+      }
+    }
+    return null;
+  };
+  let cls = find();
+  if (!cls && ctx.M && typeof ctx.r === 'function') {
+    for (const [mid, f] of ctx.M) {
+      let src = '';
+      try { src = String(f); } catch (_) { continue; }
+      if (!src.includes('matchData(){')) continue;
+      try { ctx.r(mid); } catch (_) {}
+      cls = find();
+      if (cls) break;
+    }
+  }
+  if (!cls) return false;
+  const create = cls.prototype.create;
+  cls.prototype.create = function (o) {
+    if (ts || (fieldBalls <= 0 && preloadBalls < 0)) return create.call(this, o);
+    const mine = o && Array.isArray(o.robots) ? { ...o, robots: o.robots.map((r) => ({ ...r })) } : o;
+    try { adjustOptions(mine); } catch (e) { dbg.error = String(e && e.message); return create.call(this, o); }
+    try {
+      return create.call(this, mine);
+    } catch (e) {
+      // the engine refused our numbers: start FRS's normal match and say so in the panel
+      dbg.error = String(e && e.message);
+      self.postMessage({ t: 'frsAutoApplied', r: lastApplied.split(', ').filter((x) => !/ balls (on field|preloaded)/.test(x)).concat(team + ' more balls refused by the game engine: ' + dbg.error).filter(Boolean).join(', ') });
+      return create.call(this, o);
+    }
+  };
+  wasmHooked = true;
+  return true;
+}
 function apply() {
   const R = roster();
   if (!R) return 'roster not found (' + (ctx ? 'modules ' + (ctx.M ? ctx.M.size : 'none') : 'no module access') + ')';
@@ -294,9 +343,10 @@ function apply() {
   autoScore = !!(me && me.autoScore);
   fieldBalls = me && typeof me.fuelCount === 'number' && me.fuelCount > 0 ? Math.round(me.fuelCount) : 0;
   preloadBalls = me && typeof me.preload === 'number' && me.preload >= 0 ? Math.round(me.preload) : -1;
-  ts = autoScore || fieldBalls > 0 || preloadBalls >= 0;
-  const hooked = ts && hookMatches();
-  const how = hooked ? ' (TypeScript engine)' : ' (not available)';
+  ts = autoScore || fieldBalls > WASM_MAX_FUEL;
+  const balls = fieldBalls > 0 || preloadBalls >= 0;
+  const hooked = ts ? hookMatches() : balls ? hookWasm() : false;
+  const how = !hooked ? ' (not available)' : ts ? ' (TypeScript engine)' : '';
   if (autoScore) done.push(team + ' every shot scores' + how);
   if (fieldBalls > 0) done.push(team + ' ' + fieldBalls + ' balls on field' + how);
   if (preloadBalls >= 0) done.push(team + ' ' + preloadBalls + ' balls preloaded' + how);
@@ -343,13 +393,13 @@ function apply() {
       done.push(team.number + ' ' + key + ' ' + v);
     }
   }
-  return done.join(', ');
+  return (lastApplied = done.join(', '));
 }
 self.addEventListener('message', (e) => {
   const d = e.data;
   if (!d || typeof d !== 'object') return;
   if (d.t === 'frsAutoPatch') { patch = d.patch || {}; e.stopImmediatePropagation(); return; }
-  if (d.t === 'frsAutoDebug') { self.postMessage({ t: 'frsAutoDebugReply', d: { ...dbg, autoScore, fieldBalls, preloadBalls, alliance, matchHooked } }); e.stopImmediatePropagation(); return; }
+  if (d.t === 'frsAutoDebug') { self.postMessage({ t: 'frsAutoDebugReply', d: { ...dbg, autoScore, fieldBalls, preloadBalls, ts, alliance, matchHooked, wasmHooked } }); e.stopImmediatePropagation(); return; }
   if (d.t === 'prepare' || d.t === 'create') {
     if (d.alliance === 'blue' || d.alliance === 'red') alliance = d.alliance;
     if (typeof d.team === 'number') team = d.team;

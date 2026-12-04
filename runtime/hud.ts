@@ -120,6 +120,10 @@ export function mountHud(runner: Runner, recorder: Recorder) {
           <div class="row" style="justify-content:space-between"><label for="frs-tw-moveShot">Shoot on the move</label><span data-tweak-move-val></span></div>
           <input id="frs-tw-moveShot" type="range" min="0" max="100" step="5" data-tweak-move style="width:100%">
         </div>
+        <div style="margin-top:8px" title="How well shots taken while driving still go where you aimed. 0% is FRS (the ball carries the robot's motion, minus whatever the robot's aim leads for). 100% flies like a shot taken standing still from the same spot. Runs the match on FRS's TypeScript engine.">
+          <div class="row" style="justify-content:space-between"><label for="frs-tw-moveAim">Accuracy on the move</label><span data-tweak-aim-val></span></div>
+          <input id="frs-tw-moveAim" type="range" min="0" max="100" step="5" data-tweak-aim style="width:100%">
+        </div>
         <div class="muted" style="margin-top:8px">More balls (above 504 on the field is slower)</div>
         <div class="grid" data-tweak-balls></div>
         <label class="row" style="margin-top:8px;justify-content:flex-start" title="Every ball you shoot counts in your alliance's hub 1.5 s after it leaves the shooter, wherever it lands. These matches run on FRS's TypeScript engine instead of its compiled one, so physics can feel slightly different."><input type="checkbox" data-tweak-auto-score> Every shot scores (1.5 s after shooting)</label>
@@ -544,6 +548,12 @@ export function mountHud(runner: Runner, recorder: Recorder) {
   const tweakMoveRow = $<HTMLDivElement>('[data-tweak-move-row]');
   const tweakMove = $<HTMLInputElement>('[data-tweak-move]');
   const tweakMoveVal = $<HTMLSpanElement>('[data-tweak-move-val]');
+  const tweakAim = $<HTMLInputElement>('[data-tweak-aim]');
+  const tweakAimVal = $<HTMLSpanElement>('[data-tweak-aim-val]');
+  const showAim = (v: number) => {
+    tweakAimVal.textContent = v === 0 ? '0% (FRS)' : `${v}% (slower engine)`;
+    tweakAimVal.style.color = v === 0 ? '' : 'var(--gold-2)';
+  };
   const showMove = (v: number, base: number | null) => {
     tweakMoveVal.textContent = `${v}%` + (base != null && v !== base ? ` (FRS ${base}%)` : '');
     tweakMoveVal.style.color = base != null && v !== base ? 'var(--gold-2)' : '';
@@ -580,6 +590,10 @@ export function mountHud(runner: Runner, recorder: Recorder) {
     }
     tweakAutoScore.checked = !!mine.autoScore;
     tweakMoveRow.hidden = picked.moveShot == null;
+    if (root.activeElement !== tweakAim) {
+      tweakAim.value = String(mine.moveAim ?? 0);
+      showAim(mine.moveAim ?? 0);
+    }
     tweakMove.disabled = picked.moveShotFixed;
     if (picked.moveShotFixed) {
       tweakMove.value = '100';
@@ -601,7 +615,7 @@ export function mountHud(runner: Runner, recorder: Recorder) {
     else if (!changed) [msg, tag] = ["These are FRS's numbers for this robot.", null];
     else if (mode.kind !== 'singleplayer') [msg, tag] = ['Not in this match: tweaks only apply in Singleplayer.', ['off here', '']];
     else if (st.applied && st.applied.split(', ').some((x) => x.startsWith(picked.number + ' '))) {
-      const names: Record<string, string> = { moveShot: 'shoot on the move', fireRate: 'shooting', capacity: 'hopper', intakeRate: 'intake', maxSpeed: 'top speed', turnRate: 'turn rate' };
+      const names: Record<string, string> = { moveAim: 'accuracy on the move', moveShot: 'shoot on the move', fireRate: 'shooting', capacity: 'hopper', intakeRate: 'intake', maxSpeed: 'top speed', turnRate: 'turn rate' };
       const items = st.applied
         .split(', ')
         .filter((x) => x.startsWith(picked.number + ' '))
@@ -631,6 +645,14 @@ export function mountHud(runner: Runner, recorder: Recorder) {
       updateTweaks();
     });
   }
+  tweakAim.addEventListener('input', () => showAim(Number(tweakAim.value)));
+  tweakAim.addEventListener('change', () => {
+    if (tweakTeam == null) return;
+    const v = Number(tweakAim.value);
+    setTweak(tweakTeam, 'moveAim', Number.isFinite(v) && v > 0 ? v : null);
+    tweakAim.blur();
+    updateTweaks();
+  });
   tweakMove.addEventListener('input', () => showMove(Number(tweakMove.value), pickedRobot()?.moveShot ?? null));
   tweakMove.addEventListener('change', () => {
     if (tweakTeam == null) return;

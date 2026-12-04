@@ -237,3 +237,9 @@ Physics runs in a WebAssembly worker, so these were measured by logging the matc
 - The panel shows it as a percent of `drive.feel.maxSpeed` (0–100). The copy sets `maxShotSpeed = (tweaked top speed) × percent`. It's a roster number, so it stays on the compiled engine.
 - 2910's brain is `kind: "reblitz"` (its own state machine: SCORING_ON_THE_MOVE etc.), not `generic`, so it has no `maxShotSpeed`. Its limit is the module constant `scoreTranslationScalar: 1` (full speed). It isn't in the team JSON and the string isn't in `frs_match.wasm` (compiled in). While scoring it waits for hood, flywheel, range, heading within 4° and a tag latch, never for speed. The panel shows the slider locked at 100% for it.
 
+## Accuracy on the move (v54)
+
+- The shooter launches with `N = to(chassis, R) + F·E`: the chassis's velocity at the release point R (linear plus angular × r) plus the shooter's push. `fuel.release(t, R)` sets `fuel.pos` just before `fuel.launch(t, N, …)`.
+- Generic brains lead the aim by `h · v · tof`, where `h = clamp((n−0.1)/0.15, 0, 1) · min(1, maxShotSpeed/n)`. Reblitz (2910) doesn't lead.
+- `moveAim` (0–1) subtracts `moveAim · (1 − h) · v_release` (horizontal x/z) from the shot's velocity in the copy's `fuel.launch` wrapper. It only does this for shots (squash or recover ≠ 0), from the nearest robot (within 2.5 m) when that robot is the match's team. Scatter is kept. TypeScript engine only (the `MatchSim` is stored on `fuel.__frsMatch`).
+

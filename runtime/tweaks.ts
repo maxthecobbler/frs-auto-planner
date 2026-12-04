@@ -18,8 +18,10 @@ export type TweakKey = 'fireRate' | 'capacity' | 'intakeRate' | 'maxSpeed' | 'tu
  * These three run the match on FRS's TypeScript engine (see copyCode).
  * moveShot: how fast the robot may drive while shooting, as a percent of its top speed
  * (FRS's brain.maxShotSpeed, in m/s; above it the driver assist slows you down and holds fire).
+ * moveAim: 0-100, how much of the robot's motion that the aim didn't lead for is taken out of each
+ * shot (100 = a moving shot flies like one taken standing still). TypeScript engine.
  */
-export type SavedKey = TweakKey | 'autoScore' | 'fuelCount' | 'preload' | 'moveShot';
+export type SavedKey = TweakKey | 'autoScore' | 'fuelCount' | 'preload' | 'moveShot' | 'moveAim';
 export type BallKey = 'fuelCount' | 'preload';
 
 /** FRS's own numbers: 504 FUEL in a match, 8 preloaded (G303). */
@@ -73,6 +75,7 @@ export function clearTweaks(team: number) {
   setTweak(team, 'autoScore', null);
   for (const b of BALLS) setTweak(team, b.key, null);
   setTweak(team, 'moveShot', null);
+  setTweak(team, 'moveAim', null);
 }
 
 const hasAny = () => Object.keys(all).length > 0;
@@ -198,6 +201,39 @@ let ts = false; // run this match on FRS's TypeScript engine
 let wasmHooked = false;
 let lastApplied = '';
 let fieldBalls = 0; // 0 = FRS's count
+// Accuracy on the move: a shot leaves with the shooter's push plus the chassis's velocity at the
+// release point. Generic brains lead the aim for part of that motion (the share h below); 2910's
+// brain doesn't lead at all. moveAim takes that share of the rest back out of the ball.
+let moveAim = 0; // 0..1
+function leadShare(brain, speed) {
+  if (!brain || brain.kind !== 'generic' || typeof brain.maxShotSpeed !== 'number' || speed <= 0) return 0;
+  return Math.min(1, Math.max(0, (speed - 0.1) / 0.15)) * Math.min(1, brain.maxShotSpeed / speed);
+}
+function steadyShot(fuel, ball, lin) {
+  const g = fuel.__frsMatch;
+  if (!g || !Array.isArray(g.robots) || !Array.isArray(lin) || !fuel.pos) return lin;
+  const px = fuel.pos[3 * ball], py = fuel.pos[3 * ball + 1], pz = fuel.pos[3 * ball + 2];
+  // the robot that let go of it: the nearest one, within reach
+  let best = -1, bestD = 2.5;
+  for (let i = 0; i < g.robots.length; i++) {
+    const c = g.robots[i] && g.robots[i].chassis;
+    if (!c || typeof c.translation !== 'function') continue;
+    const p = c.translation();
+    const d = Math.hypot(p.x - px, p.z - pz);
+    if (d < bestD) { bestD = d; best = i; }
+  }
+  if (best < 0) return lin;
+  const c = g.robots[best].chassis;
+  const init = g.inits && g.inits[best];
+  if (!init || !init.team || init.team.number !== team) return lin;
+  const v = c.linvel(), w = c.angvel(), p = c.translation();
+  // the chassis's velocity at the release point (v + w x r), across the carpet
+  const rx = px - p.x, ry = py - p.y, rz = pz - p.z;
+  const vx = v.x + (w.y * rz - w.z * ry), vz = v.z + (w.x * ry - w.y * rx);
+  const share = moveAim * (1 - leadShare(init.team.brain, Math.hypot(v.x, v.z)));
+  dbg.steadied++;
+  return [lin[0] - share * vx, lin[1], lin[2] - share * vz];
+}
 let preloadBalls = -1; // -1 = FRS's 8
 const MATCH_RULES = { mode: 'match', fouls: true, foulsOff: 0, matchSeconds: 160, rankingPoints: true, autoRp: 0, towerRp: true, eventRp: null, hpAccuracy: 'real', hpUnloads: true, preload: 8, blackout: false, blackoutTags: true, practice: false, practiceBrownout: true, practiceBattery: 'used', practiceBeaching: true, practiceIntakeHits: true, voice: 0, hideScoreBar: false, uniqueRobots: false, hideOpponentRobots: false, hostSeesAll: false, camera: 'drivers', lockStation: false, blockadePens: false, blockadeWays: false };
 function adjustOptions(o) {
@@ -212,13 +248,16 @@ function adjustOptions(o) {
   dbg.adjusted++;
 }
 // counters for the panel's debug readout (frsAutoDebug)
-const dbg = { adjusted: 0, matches: 0, launches: 0, shots: 0, queued: 0, due: 0, takeIn: 0, taken: 0, wentIn: 0, carried: 0, full: 0, error: '' };
+const dbg = { steadied: 0, adjusted: 0, matches: 0, launches: 0, shots: 0, queued: 0, due: 0, takeIn: 0, taken: 0, wentIn: 0, carried: 0, full: 0, error: '' };
 function patchFuel(proto) {
   if (!proto || proto.__frsAuto || typeof proto.launch !== 'function') return;
   proto.__frsAuto = true;
   const launch = proto.launch;
   // FRS builds matches ahead of time, so each match's state lives on its own balls (fuel).
   proto.launch = function (t, lin, ang, squash, axis, recover) {
+    if (moveAim > 0 && (squash !== 0 || recover !== 0)) {
+      try { arguments[1] = steadyShot(this, t, lin); } catch (e) { dbg.error = String(e && e.message); }
+    }
     const r = launch.apply(this, arguments);
     try {
       const shot = squash !== 0 || recover !== 0;
@@ -273,7 +312,7 @@ function hookMatches() {
       // MatchSim.create is async (it waits for the game engine): patch the match once it exists.
       const patchMatch = (g) => {
         dbg.matches++;
-        try { if (g && g.fuel) patchFuel(Object.getPrototypeOf(g.fuel)); } catch (_) {}
+        try { if (g && g.fuel) { g.fuel.__frsMatch = g; patchFuel(Object.getPrototypeOf(g.fuel)); } } catch (_) {}
         try {
           if (g && g.hubs) for (const side of ['blue', 'red']) patchHub(g.hubs[side], () => autoScore && side === alliance);
         } catch (_) {}
@@ -346,11 +385,13 @@ function apply() {
   autoScore = !!(me && me.autoScore);
   fieldBalls = me && typeof me.fuelCount === 'number' && me.fuelCount > 0 ? Math.round(me.fuelCount) : 0;
   preloadBalls = me && typeof me.preload === 'number' && me.preload >= 0 ? Math.round(me.preload) : -1;
-  ts = autoScore || fieldBalls > WASM_MAX_FUEL;
+  moveAim = me && typeof me.moveAim === 'number' && me.moveAim > 0 ? Math.min(100, me.moveAim) / 100 : 0;
+  ts = autoScore || fieldBalls > WASM_MAX_FUEL || moveAim > 0;
   const balls = fieldBalls > 0 || preloadBalls >= 0;
   const hooked = ts ? hookMatches() : balls ? hookWasm() : false;
   const how = !hooked ? ' (not available)' : ts ? ' (TypeScript engine)' : '';
   if (autoScore) done.push(team + ' every shot scores' + how);
+  if (moveAim > 0) done.push(team + ' moveAim ' + Math.round(moveAim * 100) + '%' + how);
   if (fieldBalls > 0) done.push(team + ' ' + fieldBalls + ' balls on field' + how);
   if (preloadBalls >= 0) done.push(team + ' ' + preloadBalls + ' balls preloaded' + how);
   for (const team of R) {

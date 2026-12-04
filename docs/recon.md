@@ -220,3 +220,4 @@ Physics runs in a WebAssembly worker, so these were measured by logging the matc
     - Alliance zone: 7 went in by themselves, 1 handed over.
     - Without the option, neutral-zone shots scored 1.
   - The copy answers `{t: "frsAutoDebug"}` with counters (matches, shots, queued, handed over, went in, hub full).
+- **Fix (v49):** "every shot scores" was switched on if any robot had it saved. The user had it on for 4414, so unticking 2910 didn't turn it off. It now follows only the robot in the match (`team` from `prepare`/`create`).

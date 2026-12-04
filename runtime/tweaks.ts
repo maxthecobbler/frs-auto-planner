@@ -171,6 +171,7 @@ const WITH_FIRE_RATE = [['feed', 'rate'], ['feed', 'glide'], ['feed', 'floorSpee
 const SCORE_AFTER = 1.5; // s
 let autoScore = false;
 let alliance = 'blue';
+let team = null; // the robot in the match being set up
 let matchHooked = false;
 // counters for the panel's debug readout (frsAutoDebug)
 const dbg = { matches: 0, launches: 0, shots: 0, queued: 0, due: 0, takeIn: 0, taken: 0, wentIn: 0, carried: 0, full: 0, error: '' };
@@ -257,10 +258,10 @@ function apply() {
   // back to FRS's numbers
   while (touched.length) { const [o, f] = touched.pop(); o[f] = original.get(o).get(f); }
   const done = [];
-  autoScore = false;
-  for (const n in patch) if (patch[n] && patch[n].autoScore) autoScore = true;
+  // only for the robot in this match (other robots' saved tweaks don't count)
+  autoScore = !!(team != null && patch[team] && patch[team].autoScore);
   const hooked = autoScore && hookMatches();
-  for (const n in patch) if (patch[n] && patch[n].autoScore) done.push(n + (hooked ? ' every shot scores (TypeScript engine)' : ' every shot scores (not available)'));
+  if (autoScore) done.push(team + (hooked ? ' every shot scores (TypeScript engine)' : ' every shot scores (not available)'));
   for (const team of R) {
     const mine = patch[team.number];
     if (!mine) continue;
@@ -313,6 +314,7 @@ self.addEventListener('message', (e) => {
   if (d.t === 'frsAutoDebug') { self.postMessage({ t: 'frsAutoDebugReply', d: { ...dbg, autoScore, alliance, matchHooked } }); e.stopImmediatePropagation(); return; }
   if (d.t === 'prepare' || d.t === 'create') {
     if (d.alliance === 'blue' || d.alliance === 'red') alliance = d.alliance;
+    if (typeof d.team === 'number') team = d.team;
     self.postMessage({ t: 'frsAutoApplied', r: apply() });
     // Singleplayer normally runs on FRS's compiled engine (frs_match.wasm), which can't be reached
     // from here. FRS still ships its TypeScript engine ("TS (Rapier)"), used for any engine other

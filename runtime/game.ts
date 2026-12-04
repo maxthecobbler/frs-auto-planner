@@ -381,7 +381,7 @@ export async function playHiddenRobot(team: number): Promise<string | null> {
 // ---------- robot tweaks ----------
 
 /** The robot picked in FRS right now (Singleplayer pick, or the one in the match), with FRS's own numbers. */
-export function pickedRobot(): { number: number; label: string; defaults: Record<TweakKey, number>; moveShot: number | null } | null {
+export function pickedRobot(): { number: number; label: string; defaults: Record<TweakKey, number>; moveShot: number | null; moveShotFixed: boolean } | null {
   findStores();
   const team = gameState()?.team;
   const t: Any = roster?.find((entry) => entry.number === team);
@@ -397,8 +397,11 @@ export function pickedRobot(): { number: number; label: string; defaults: Record
   const label = s?.label ?? (s ? `${s.number ?? t.number}${s.version ? ' ' + s.version : ''}` : String(t.number));
   // FRS's shoot-on-the-move limit (m/s) as a percent of top speed; null for robots without it
   const ms = t.brain?.kind === 'generic' ? t.brain.maxShotSpeed : undefined;
-  const moveShot = typeof ms === 'number' && defaults.maxSpeed > 0 ? Math.min(100, Math.round((ms / defaults.maxSpeed) * 100)) : null;
-  return { number: t.number, label: `${label} · ${t.robotName}`, defaults, moveShot };
+  // 2910's own brain ("reblitz") has no speed limit while scoring (scoreTranslationScalar 1, built into
+  // FRS's compiled engine), so it already shoots on the move at full speed.
+  const fixed = t.brain?.kind === 'reblitz';
+  const moveShot = fixed ? 100 : typeof ms === 'number' && defaults.maxSpeed > 0 ? Math.min(100, Math.round((ms / defaults.maxSpeed) * 100)) : null;
+  return { number: t.number, label: `${label} · ${t.robotName}`, defaults, moveShot, moveShotFixed: fixed };
 }
 
 /** Both singleplayer and multiplayer publish a robot snapshot in the match view. */

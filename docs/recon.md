@@ -235,4 +235,5 @@ Physics runs in a WebAssembly worker, so these were measured by logging the matc
 
 - A robot's `brain.maxShotSpeed` (m/s, `generic` brains only) limits shooting on the move. Above it, the brain scales the driver's translation down to `max(0.35, maxShotSpeed / speed)` and holds the shot. `maxPassSpeed` does the same for passes. The roster often writes it as a fraction of top speed, e.g. `.45*4.39`. The robot picker lists "Shoots on the move" when it is 1 m/s or more.
 - The panel shows it as a percent of `drive.feel.maxSpeed` (0–100). The copy sets `maxShotSpeed = (tweaked top speed) × percent`. It's a roster number, so it stays on the compiled engine.
+- 2910's brain is `kind: "reblitz"` (its own state machine: SCORING_ON_THE_MOVE etc.), not `generic`, so it has no `maxShotSpeed`. Its limit is the module constant `scoreTranslationScalar: 1` (full speed). It isn't in the team JSON and the string isn't in `frs_match.wasm` (compiled in). While scoring it waits for hood, flywheel, range, heading within 4° and a tag latch, never for speed. The panel shows the slider locked at 100% for it.
 

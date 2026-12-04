@@ -580,7 +580,13 @@ export function mountHud(runner: Runner, recorder: Recorder) {
     }
     tweakAutoScore.checked = !!mine.autoScore;
     tweakMoveRow.hidden = picked.moveShot == null;
-    if (picked.moveShot != null && root.activeElement !== tweakMove) {
+    tweakMove.disabled = picked.moveShotFixed;
+    if (picked.moveShotFixed) {
+      tweakMove.value = '100';
+      tweakMoveVal.textContent = '100% (no limit on this robot)';
+      tweakMoveVal.style.color = '';
+      tweakMoveRow.title = "This robot's own driver code never slows you down while shooting: it already shoots on the move at full speed.";
+    } else if (picked.moveShot != null && root.activeElement !== tweakMove) {
       const v = mine.moveShot ?? picked.moveShot;
       tweakMove.value = String(v);
       showMove(v, picked.moveShot);

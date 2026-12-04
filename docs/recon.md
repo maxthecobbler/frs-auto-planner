@@ -221,3 +221,11 @@ Physics runs in a WebAssembly worker, so these were measured by logging the matc
     - Without the option, neutral-zone shots scored 1.
   - The copy answers `{t: "frsAutoDebug"}` with counters (matches, shots, queued, handed over, went in, hub full).
 - **Fix (v49):** "every shot scores" was switched on if any robot had it saved. The user had it on for 4414, so unticking 2910 didn't turn it off. It now follows only the robot in the match (`team` from `prepare`/`create`).
+
+## More balls (v50)
+
+- FRS's Singleplayer match options are fixed: `preload: 8` and no `fuelCount`, so the match has 504 FUEL. FRS's rooms already pass `fuelCount` and `rules.preload` ("half"/"full" means up to hopper capacity plus feeder places).
+- `MatchSim` (TypeScript engine) handles `fuelCount` above 504 with `stageRectangle`, which lays the extra FUEL on free carpet spots. It throws "the carpet has room for N of M more FUEL" when they don't fit. Below 504, the depot and chute counts scale down.
+- A preload above `maxPreload` (8) is only allowed when `rules.preload` is "half" or "full". Setting `rules` also switches on rule checks (`opts.rules && !opts.rules.fouls`), so the copy sends FRS's default match rules (module 46212) with `preload: "full"`.
+- The copy wraps `MatchSim.create` and edits the options (only for the local robot of the team being set up, and only when `solo`). It runs the match on the TypeScript engine, the same way as Every shot scores.
+- Frames carry their own `fuelCount`, so the page renders whatever count the worker uses.

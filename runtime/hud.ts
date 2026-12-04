@@ -8,7 +8,7 @@ import type { Recorder } from './recorder';
 import { store } from './storage';
 import { syncFromPlanner } from './sync';
 import { GAME, hiddenRobotBlocker, hiddenRobots, pickedRobot, playHiddenRobot, readDriverDisplay, readFuel, readMode, readPhase, robotInfo } from './game';
-import { TWEAKS, clearTweaks, setTweak, tweakStatus, tweaksFor, type TweakKey } from './tweaks';
+import { BALLS, TWEAKS, clearTweaks, setTweak, tweakStatus, tweaksFor, type BallKey, type TweakKey } from './tweaks';
 
 declare const __BUILD_VERSION__: string;
 
@@ -116,6 +116,8 @@ export function mountHud(runner: Runner, recorder: Recorder) {
         <div class="muted" style="margin-top:6px">Change your robot's numbers for your own Singleplayer matches. Multiplayer, Ranked and replays always use FRS's numbers.</div>
         <div class="muted" data-tweak-robot style="margin-top:6px;color:var(--text)"></div>
         <div class="grid" data-tweak-fields></div>
+        <div class="muted" style="margin-top:8px">More balls (these run the match on FRS's TypeScript engine)</div>
+        <div class="grid" data-tweak-balls></div>
         <label class="row" style="margin-top:8px;justify-content:flex-start" title="Every ball you shoot counts in your alliance's hub 1.5 s after it leaves the shooter, wherever it lands. These matches run on FRS's TypeScript engine instead of its compiled one, so physics can feel slightly different."><input type="checkbox" data-tweak-auto-score> Every shot scores (1.5 s after shooting)</label>
         <div class="row" style="margin-top:6px"><button class="b" data-tweak-reset>Reset to FRS</button></div>
         <div class="muted" data-tweak-msg style="margin-top:6px"></div>
@@ -538,7 +540,15 @@ export function mountHud(runner: Runner, recorder: Recorder) {
   tweakFields.innerHTML = TWEAKS.map(
     (t) => `<label for="frs-tw-${t.key}">${t.label}</label><input id="frs-tw-${t.key}" type="number" step="${t.step}" min="${t.min}" max="${t.max}" data-tweak="${t.key}">`,
   ).join('');
-  const tweakInputs = [...tweakFields.querySelectorAll<HTMLInputElement>('[data-tweak]')];
+  const tweakBalls = $<HTMLDivElement>('[data-tweak-balls]');
+  tweakBalls.innerHTML = BALLS.map(
+    (b) => `<label for="frs-tw-${b.key}" title="${b.hint}">${b.label}</label><input id="frs-tw-${b.key}" type="number" step="1" min="${b.min}" max="${b.max}" data-tweak="${b.key}" title="${b.hint}">`,
+  ).join('');
+  type FieldKey = TweakKey | BallKey;
+  const fieldDef = (k: FieldKey) => (TWEAKS.find((t) => t.key === k) ?? BALLS.find((b) => b.key === k))!;
+  const normalOf = (k: FieldKey, picked: { defaults: Record<TweakKey, number> }) =>
+    k in picked.defaults ? picked.defaults[k as TweakKey] : BALLS.find((b) => b.key === k)!.normal;
+  const tweakInputs = [...tweakBox.querySelectorAll<HTMLInputElement>('input[data-tweak]')];
   let tweakTeam: number | null = null;
   const updateTweaks = () => {
     const picked = GAME.id === 'rebuilt' ? pickedRobot() : null;
@@ -548,12 +558,14 @@ export function mountHud(runner: Runner, recorder: Recorder) {
     const mine = tweaksFor(picked.number);
     tweakRobot.textContent = picked.label;
     for (const inp of tweakInputs) {
-      const k = inp.dataset.tweak as TweakKey;
+      const k = inp.dataset.tweak as FieldKey;
       const v = mine[k];
-      inp.placeholder = String(picked.defaults[k]);
-      inp.title = `FRS: ${picked.defaults[k]}`;
+      const normal = normalOf(k, picked);
+      const hint = BALLS.find((b) => b.key === k)?.hint;
+      inp.placeholder = String(normal);
+      inp.title = `FRS: ${normal}` + (hint ? `. ${hint}` : '');
       inp.classList.toggle('changed', v != null);
-      if (root.activeElement !== inp) inp.value = v != null ? String(v) : String(picked.defaults[k]);
+      if (root.activeElement !== inp) inp.value = v != null ? String(v) : String(normal);
     }
     tweakAutoScore.checked = !!mine.autoScore;
     const changed = Object.keys(mine).length > 0;
@@ -586,10 +598,11 @@ export function mountHud(runner: Runner, recorder: Recorder) {
   for (const inp of tweakInputs) {
     inp.addEventListener('change', () => {
       if (tweakTeam == null) return;
-      const k = inp.dataset.tweak as TweakKey;
-      const def = TWEAKS.find((t) => t.key === k)!;
-      const base = pickedRobot()?.defaults[k];
-      const v = parseFloat(inp.value);
+      const k = inp.dataset.tweak as FieldKey;
+      const def = fieldDef(k);
+      const picked = pickedRobot();
+      const base = picked ? normalOf(k, picked) : undefined;
+      const v = BALLS.some((b) => b.key === k) ? Math.round(parseFloat(inp.value)) : parseFloat(inp.value);
       if (!Number.isFinite(v) || v === base) setTweak(tweakTeam, k, null);
       else setTweak(tweakTeam, k, Math.min(def.max, Math.max(def.min, v)));
       updateTweaks();

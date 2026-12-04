@@ -12,8 +12,19 @@ import { GAME, readMode } from './game';
 type Any = any;
 
 export type TweakKey = 'fireRate' | 'capacity' | 'intakeRate' | 'maxSpeed' | 'turnRate';
-/** 1 = every shot this robot takes is scored in our hub 1.5 s later (see copyCode). */
-export type SavedKey = TweakKey | 'autoScore';
+/**
+ * autoScore: 1 = every shot this robot takes is scored in our hub 1.5 s later.
+ * fuelCount: balls on the field at the start (FRS: 504). preload: balls in the robot at the start (FRS: 8).
+ * These three run the match on FRS's TypeScript engine (see copyCode).
+ */
+export type SavedKey = TweakKey | 'autoScore' | 'fuelCount' | 'preload';
+export type BallKey = 'fuelCount' | 'preload';
+
+/** FRS's own numbers: 504 FUEL in a match, 8 preloaded (G303). */
+export const BALLS: { key: BallKey; label: string; min: number; max: number; normal: number; hint: string }[] = [
+  { key: 'fuelCount', label: 'Balls on field', min: 10, max: 2000, normal: 504, hint: 'Extra balls are laid out on the carpet across the field. Lots of balls slow the game down.' },
+  { key: 'preload', label: 'Balls preloaded', min: 0, max: 500, normal: 8, hint: 'Balls in your robot at the start. More than 8 fills the hopper as far as it goes.' },
+];
 export type Tweaks = Partial<Record<SavedKey, number>>;
 
 export const TWEAKS: { key: TweakKey; label: string; step: number; min: number; max: number; path: [string, ...string[]] }[] = [
@@ -58,6 +69,7 @@ export function setTweak(team: number, key: SavedKey, value: number | null) {
 export function clearTweaks(team: number) {
   for (const t of TWEAKS) setTweak(team, t.key, null);
   setTweak(team, 'autoScore', null);
+  for (const b of BALLS) setTweak(team, b.key, null);
 }
 
 const hasAny = () => Object.keys(all).length > 0;
@@ -173,8 +185,26 @@ let autoScore = false;
 let alliance = 'blue';
 let team = null; // the robot in the match being set up
 let matchHooked = false;
+// More balls: the match options FRS builds for Singleplayer (504 FUEL, 8 preloaded) are changed
+// just before the match is created. FRS's rooms already pass these two numbers; preloading more
+// than 8 needs its "full hopper" rule, so the normal match rules go along with it.
+let ts = false; // run this match on FRS's TypeScript engine
+let fieldBalls = 0; // 0 = FRS's count
+let preloadBalls = -1; // -1 = FRS's 8
+const MATCH_RULES = { mode: 'match', fouls: true, foulsOff: 0, matchSeconds: 160, rankingPoints: true, autoRp: 0, towerRp: true, eventRp: null, hpAccuracy: 'real', hpUnloads: true, preload: 8, blackout: false, blackoutTags: true, practice: false, practiceBrownout: true, practiceBattery: 'used', practiceBeaching: true, practiceIntakeHits: true, voice: 0, hideScoreBar: false, uniqueRobots: false, hideOpponentRobots: false, hostSeesAll: false, camera: 'drivers', lockStation: false, blockadePens: false, blockadeWays: false };
+function adjustOptions(o) {
+  if (!o || typeof o !== 'object' || !o.solo || !Array.isArray(o.robots)) return;
+  const r = o.robots.find((x) => x && x.local) || o.robots[0];
+  if (!r || !r.team || r.team.number !== team) return;
+  if (fieldBalls > 0) o.fuelCount = fieldBalls;
+  if (preloadBalls >= 0) {
+    r.preload = preloadBalls;
+    if (preloadBalls > 8) o.rules = { ...(o.rules || MATCH_RULES), preload: 'full' };
+  }
+  dbg.adjusted++;
+}
 // counters for the panel's debug readout (frsAutoDebug)
-const dbg = { matches: 0, launches: 0, shots: 0, queued: 0, due: 0, takeIn: 0, taken: 0, wentIn: 0, carried: 0, full: 0, error: '' };
+const dbg = { adjusted: 0, matches: 0, launches: 0, shots: 0, queued: 0, due: 0, takeIn: 0, taken: 0, wentIn: 0, carried: 0, full: 0, error: '' };
 function patchFuel(proto) {
   if (!proto || proto.__frsAuto || typeof proto.launch !== 'function') return;
   proto.__frsAuto = true;
@@ -241,6 +271,7 @@ function hookMatches() {
         } catch (_) {}
       };
       v.create = function () {
+        try { adjustOptions(arguments[0]); } catch (e) { dbg.error = String(e && e.message); }
         const g = create.apply(this, arguments);
         if (g && typeof g.then === 'function') g.then(patchMatch, () => {});
         else patchMatch(g);
@@ -259,9 +290,16 @@ function apply() {
   while (touched.length) { const [o, f] = touched.pop(); o[f] = original.get(o).get(f); }
   const done = [];
   // only for the robot in this match (other robots' saved tweaks don't count)
-  autoScore = !!(team != null && patch[team] && patch[team].autoScore);
-  const hooked = autoScore && hookMatches();
-  if (autoScore) done.push(team + (hooked ? ' every shot scores (TypeScript engine)' : ' every shot scores (not available)'));
+  const me = team != null ? patch[team] : null;
+  autoScore = !!(me && me.autoScore);
+  fieldBalls = me && typeof me.fuelCount === 'number' && me.fuelCount > 0 ? Math.round(me.fuelCount) : 0;
+  preloadBalls = me && typeof me.preload === 'number' && me.preload >= 0 ? Math.round(me.preload) : -1;
+  ts = autoScore || fieldBalls > 0 || preloadBalls >= 0;
+  const hooked = ts && hookMatches();
+  const how = hooked ? ' (TypeScript engine)' : ' (not available)';
+  if (autoScore) done.push(team + ' every shot scores' + how);
+  if (fieldBalls > 0) done.push(team + ' ' + fieldBalls + ' balls on field' + how);
+  if (preloadBalls >= 0) done.push(team + ' ' + preloadBalls + ' balls preloaded' + how);
   for (const team of R) {
     const mine = patch[team.number];
     if (!mine) continue;
@@ -311,15 +349,15 @@ self.addEventListener('message', (e) => {
   const d = e.data;
   if (!d || typeof d !== 'object') return;
   if (d.t === 'frsAutoPatch') { patch = d.patch || {}; e.stopImmediatePropagation(); return; }
-  if (d.t === 'frsAutoDebug') { self.postMessage({ t: 'frsAutoDebugReply', d: { ...dbg, autoScore, alliance, matchHooked } }); e.stopImmediatePropagation(); return; }
+  if (d.t === 'frsAutoDebug') { self.postMessage({ t: 'frsAutoDebugReply', d: { ...dbg, autoScore, fieldBalls, preloadBalls, alliance, matchHooked } }); e.stopImmediatePropagation(); return; }
   if (d.t === 'prepare' || d.t === 'create') {
     if (d.alliance === 'blue' || d.alliance === 'red') alliance = d.alliance;
     if (typeof d.team === 'number') team = d.team;
     self.postMessage({ t: 'frsAutoApplied', r: apply() });
     // Singleplayer normally runs on FRS's compiled engine (frs_match.wasm), which can't be reached
     // from here. FRS still ships its TypeScript engine ("TS (Rapier)"), used for any engine other
-    // than "wasm": run the match on that one so every shot can be scored.
-    if (autoScore && d.engine === 'wasm') d.engine = 'ts';
+    // than "wasm": run the match on that one so every shot can be scored / the balls changed.
+    if (ts && d.engine === 'wasm') d.engine = 'ts';
     return;
   }
   // online and replay matches always run on FRS's own numbers

@@ -230,3 +230,9 @@ Physics runs in a WebAssembly worker, so these were measured by logging the matc
 - The copy wraps `MatchSim.create` and edits the options (only for the local robot of the team being set up, and only when `solo`). It runs the match on the TypeScript engine, the same way as Every shot scores.
 - Frames carry their own `fuelCount`, so the page renders whatever count the worker uses.
 - v51: `frs_match.wasm` says "more FUEL than the real 504 (a room's rectangle on the carpet) is not ported", but it parses `rules` (`half`/`full` preload) and `fuelCount`. So preload changes and counts of 504 or fewer stay on the compiled engine: the copy wraps the engine class's `create(options)` (export `w` of module 4783, which has `matchData()`). If the engine refuses the edited options, the copy starts FRS's normal match and reports the error in the panel. Only counts above 504, or Every shot scores, switch to the TypeScript engine.
+
+## Shoot on the move (v52)
+
+- A robot's `brain.maxShotSpeed` (m/s, `generic` brains only) limits shooting on the move. Above it, the brain scales the driver's translation down to `max(0.35, maxShotSpeed / speed)` and holds the shot. `maxPassSpeed` does the same for passes. The roster often writes it as a fraction of top speed, e.g. `.45*4.39`. The robot picker lists "Shoots on the move" when it is 1 m/s or more.
+- The panel shows it as a percent of `drive.feel.maxSpeed` (0–100). The copy sets `maxShotSpeed = (tweaked top speed) × percent`. It's a roster number, so it stays on the compiled engine.
+

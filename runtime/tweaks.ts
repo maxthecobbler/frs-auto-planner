@@ -16,8 +16,10 @@ export type TweakKey = 'fireRate' | 'capacity' | 'intakeRate' | 'maxSpeed' | 'tu
  * autoScore: 1 = every shot this robot takes is scored in our hub 1.5 s later.
  * fuelCount: balls on the field at the start (FRS: 504). preload: balls in the robot at the start (FRS: 8).
  * These three run the match on FRS's TypeScript engine (see copyCode).
+ * moveShot: how fast the robot may drive while shooting, as a percent of its top speed
+ * (FRS's brain.maxShotSpeed, in m/s; above it the driver assist slows you down and holds fire).
  */
-export type SavedKey = TweakKey | 'autoScore' | 'fuelCount' | 'preload';
+export type SavedKey = TweakKey | 'autoScore' | 'fuelCount' | 'preload' | 'moveShot';
 export type BallKey = 'fuelCount' | 'preload';
 
 /** FRS's own numbers: 504 FUEL in a match, 8 preloaded (G303). */
@@ -70,6 +72,7 @@ export function clearTweaks(team: number) {
   for (const t of TWEAKS) setTweak(team, t.key, null);
   setTweak(team, 'autoScore', null);
   for (const b of BALLS) setTweak(team, b.key, null);
+  setTweak(team, 'moveShot', null);
 }
 
 const hasAny = () => Object.keys(all).length > 0;
@@ -382,6 +385,13 @@ function apply() {
         set(team.feed, 'lanes', Array.from({ length: n }, (_, i) => lo + ((hi - lo) * i) / (n - 1)));
         done.push(team.number + ' ' + n + ' feeder lanes');
       }
+    }
+    // Shoot on the move: a percent of the robot's (tweaked) top speed, as brain.maxShotSpeed in m/s.
+    const top = resolve(team, ['drive', 'feel', 'maxSpeed']);
+    if (typeof mine.moveShot === 'number' && isFinite(mine.moveShot) && team.brain && typeof team.brain.maxShotSpeed === 'number' && top) {
+      const pct = Math.max(0, Math.min(100, mine.moveShot));
+      set(team.brain, 'maxShotSpeed', top[0][top[1]] * pct / 100);
+      done.push(team.number + ' moveShot ' + pct + '%');
     }
     // Extra "a.b.c" keys set any number in the robot's definition (for measuring; the panel doesn't send them).
     for (const key in mine) {

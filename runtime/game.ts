@@ -381,7 +381,7 @@ export async function playHiddenRobot(team: number): Promise<string | null> {
 // ---------- robot tweaks ----------
 
 /** The robot picked in FRS right now (Singleplayer pick, or the one in the match), with FRS's own numbers. */
-export function pickedRobot(): { number: number; label: string; defaults: Record<TweakKey, number> } | null {
+export function pickedRobot(): { number: number; label: string; defaults: Record<TweakKey, number>; moveShot: number | null } | null {
   findStores();
   const team = gameState()?.team;
   const t: Any = roster?.find((entry) => entry.number === team);
@@ -395,7 +395,10 @@ export function pickedRobot(): { number: number; label: string; defaults: Record
   }
   const s = t.shownAs;
   const label = s?.label ?? (s ? `${s.number ?? t.number}${s.version ? ' ' + s.version : ''}` : String(t.number));
-  return { number: t.number, label: `${label} · ${t.robotName}`, defaults };
+  // FRS's shoot-on-the-move limit (m/s) as a percent of top speed; null for robots without it
+  const ms = t.brain?.kind === 'generic' ? t.brain.maxShotSpeed : undefined;
+  const moveShot = typeof ms === 'number' && defaults.maxSpeed > 0 ? Math.min(100, Math.round((ms / defaults.maxSpeed) * 100)) : null;
+  return { number: t.number, label: `${label} · ${t.robotName}`, defaults, moveShot };
 }
 
 /** Both singleplayer and multiplayer publish a robot snapshot in the match view. */

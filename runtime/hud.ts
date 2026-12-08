@@ -132,7 +132,7 @@ export function mountHud(runner: Runner, recorder: Recorder) {
         <div class="muted" data-tweak-msg style="margin-top:6px"></div>
       </details>
       <details data-operator data-rebuilt-only><summary>Operator (shift countdown) <span class="tag on" data-op-tag hidden>on</span></summary>
-        <div class="muted" style="margin-top:6px">Counts down out loud to each hub shift, then says which hub is active.</div>
+        <div class="muted" style="margin-top:6px">Counts down out loud to each hub shift, then says which hub is active. Works in Ranked too.</div>
         <label class="row" style="margin-top:6px;justify-content:flex-start"><input type="checkbox" data-op-on> Count down shifts</label>
         <div class="grid">
           <label for="frs-op-who">Whose shifts</label><select id="frs-op-who" data-op-who>

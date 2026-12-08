@@ -93,7 +93,8 @@ export class Operator {
     const s = this.settings();
     const v = s.on ? readShifts() : null;
     const mode = v ? readMode() : null;
-    if (!v || !mode?.allowed) {
+    // Ranked too: it only reads the scoreboard and talks (FRS used to have this itself)
+    if (!v || !mode || !(mode.allowed || mode.kind === 'ranked')) {
       this.status = { line: !s.on ? '' : v ? 'Off in this match.' : 'Waiting for a match…' };
       this.lastPhase = v?.phase ?? '';
       return;

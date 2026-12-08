@@ -259,7 +259,12 @@ export function readMode(): ModeInfo {
       : { kind: 'unknown', allowed: false, reason: "Couldn't tell what kind of match this is, so FRS Auto is off.", alliance: al };
   }
   const room = net.room;
-  if (net.ranked || game?.queuePlay || room?.ranked) return { kind: 'ranked', allowed: false, reason: 'Disabled in Ranked.', alliance: al };
+  if (net.ranked || game?.queuePlay || room?.ranked) {
+    const me = net.you ?? net.myId;
+    const seat = Array.isArray(room?.players) ? room.players.find((p: Any) => p.id === me) : null;
+    const rankedAl = seat?.alliance === 'blue' || seat?.alliance === 'red' ? seat.alliance : al;
+    return { kind: 'ranked', allowed: false, reason: 'Disabled in Ranked.', alliance: rankedAl };
+  }
   if (net.event || room?.event || room?.kind === 'event') return { kind: 'event', allowed: false, reason: 'Disabled in events and tournaments.', alliance: al };
   if (net.spectating || (net.watching !== undefined && net.watching !== null && net.watching !== false)) {
     return { kind: 'spectating', allowed: false, reason: "You're spectating.", alliance: al };

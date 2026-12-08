@@ -8,6 +8,7 @@ import type { Recorder } from './recorder';
 import { store } from './storage';
 import { syncFromPlanner } from './sync';
 import { GAME, hiddenRobotBlocker, hiddenRobots, pickedRobot, playHiddenRobot, readDriverDisplay, readFuel, readMode, readPhase, robotInfo } from './game';
+import { Operator, type OperatorWho } from './operator';
 import { BALLS, TWEAKS, clearTweaks, setTweak, tweakStatus, tweaksFor, type BallKey, type TweakKey } from './tweaks';
 
 declare const __BUILD_VERSION__: string;
@@ -129,6 +130,21 @@ export function mountHud(runner: Runner, recorder: Recorder) {
         <label class="row" style="margin-top:8px;justify-content:flex-start" title="Every ball you shoot counts in your alliance's hub 1.5 s after it leaves the shooter, wherever it lands. These matches run on FRS's TypeScript engine instead of its compiled one, so physics can feel slightly different."><input type="checkbox" data-tweak-auto-score> Every shot scores (1.5 s after shooting)</label>
         <div class="row" style="margin-top:6px"><button class="b" data-tweak-reset>Reset to FRS</button></div>
         <div class="muted" data-tweak-msg style="margin-top:6px"></div>
+      </details>
+      <details data-operator data-rebuilt-only><summary>Operator (shift countdown) <span class="tag on" data-op-tag hidden>on</span></summary>
+        <div class="muted" style="margin-top:6px">Counts down out loud to each hub shift, then says which hub is active.</div>
+        <label class="row" style="margin-top:6px;justify-content:flex-start"><input type="checkbox" data-op-on> Count down shifts</label>
+        <div class="grid">
+          <label for="frs-op-who">Whose shifts</label><select id="frs-op-who" data-op-who>
+            <option value="mine">My alliance</option><option value="red">Red</option><option value="blue">Blue</option><option value="all">Every shift</option></select>
+          <label for="frs-op-lead">Count from (s)</label><input id="frs-op-lead" type="number" min="1" max="10" step="1" data-op-lead>
+        </div>
+        <div style="margin-top:8px">
+          <div class="row" style="justify-content:space-between"><label for="frs-op-vol">Volume</label><span data-op-vol-val></span></div>
+          <input id="frs-op-vol" type="range" min="0" max="100" step="5" data-op-vol style="width:100%">
+        </div>
+        <div class="row" style="margin-top:6px"><button class="b" data-op-test>Test voice</button></div>
+        <div class="muted" data-op-status style="margin-top:6px;color:var(--text)"></div>
       </details>
       <details data-load><summary>Load routine</summary>
         <div style="margin-top:6px"><textarea data-json placeholder="Paste a routine from the FRS Auto planner (Copy routine)…"></textarea></div>
@@ -673,7 +689,53 @@ export function mountHud(runner: Runner, recorder: Recorder) {
     updateTweaks();
   });
 
+  // operator: spoken shift countdown (Rebuilt)
+  const operator = new Operator();
+  const opOn = $<HTMLInputElement>('[data-op-on]');
+  const opWho = $<HTMLSelectElement>('[data-op-who]');
+  const opLead = $<HTMLInputElement>('[data-op-lead]');
+  const opVol = $<HTMLInputElement>('[data-op-vol]');
+  const opVolVal = $<HTMLSpanElement>('[data-op-vol-val]');
+  const opStatus = $<HTMLDivElement>('[data-op-status]');
+  const opTag = $<HTMLSpanElement>('[data-op-tag]');
+  const setOp = (patch: Partial<ReturnType<typeof operator.settings>>) =>
+    store.setSettings({ operator: { ...operator.settings(), ...patch } });
+  {
+    const o = operator.settings();
+    opOn.checked = o.on;
+    opWho.value = o.who;
+    opLead.value = String(o.lead);
+    opVol.value = String(o.volume);
+    opVolVal.textContent = o.volume + '%';
+    opTag.hidden = !o.on;
+  }
+  opOn.addEventListener('change', () => {
+    setOp({ on: opOn.checked });
+    opTag.hidden = !opOn.checked;
+  });
+  opWho.addEventListener('change', () => setOp({ who: opWho.value as OperatorWho }));
+  opLead.addEventListener('change', () => {
+    const v = Math.round(parseFloat(opLead.value));
+    const lead = Number.isFinite(v) ? Math.min(10, Math.max(1, v)) : operator.settings().lead;
+    opLead.value = String(lead);
+    setOp({ lead });
+  });
+  opVol.addEventListener('input', () => (opVolVal.textContent = opVol.value + '%'));
+  opVol.addEventListener('change', () => {
+    setOp({ volume: Number(opVol.value) });
+    opVol.blur();
+  });
+  $('[data-op-test]').addEventListener('click', () => operator.test());
+
   const iv = setInterval(() => {
+    if (hasRoster) {
+      try {
+        operator.tick();
+        opStatus.textContent = operator.status.line;
+      } catch {
+        /* ignore */
+      }
+    }
     if (performance.now() - hiddenAt > 1000) {
       hiddenAt = performance.now();
       try {
@@ -705,6 +767,7 @@ export function mountHud(runner: Runner, recorder: Recorder) {
       panelBounds.disconnect();
       window.removeEventListener('resize', fitWindow);
       clearInterval(iv);
+      window.speechSynthesis?.cancel();
       host.remove();
     },
   };

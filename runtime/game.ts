@@ -575,3 +575,17 @@ export class AutoWatch {
     return { started, ended };
   }
 }
+
+export type HubShiftPhase = 'transition' | 'shift1' | 'shift2' | 'shift3' | 'shift4' | 'endgame';
+/**
+ * Rebuilt's hub shifts, straight from FRS's match view: the phase id, seconds left in it,
+ * and which alliance's hub goes quiet first (decided at the end of Auto).
+ */
+export function readShifts(): { phase: string; clock: number; firstInactive: 'red' | 'blue' | null } | null {
+  if (GAME.id !== 'rebuilt') return null;
+  findStores();
+  const v = netView?.view;
+  if (!v || typeof v.phase !== 'string' || !Number.isFinite(v.clock)) return null;
+  const fi = v.firstInactive === 'red' || v.firstInactive === 'blue' ? v.firstInactive : null;
+  return { phase: v.phase, clock: v.clock, firstInactive: fi };
+}

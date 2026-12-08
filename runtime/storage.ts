@@ -1,6 +1,7 @@
 import { buttonIds, gameOf, parseRoutine, type ButtonId, type Routine } from '../shared/routine';
 import { DEFAULT_CALIBRATION, type Calibration } from '../shared/stick';
 import { DEFAULT_FRONT, GAME, type FrontAxis } from './game';
+import type { OperatorSettings } from './operator';
 
 export interface Settings {
   cal: Calibration;
@@ -12,6 +13,8 @@ export interface Settings {
   autoRearm: boolean;
   kP: number; // 1/s, position correction
   kTheta: number; // 1/s, heading correction
+  /** shift callouts (Rebuilt) */
+  operator?: Partial<OperatorSettings>;
 }
 
 export const DEFAULT_SETTINGS: Settings = {

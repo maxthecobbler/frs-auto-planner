@@ -78,7 +78,37 @@ export function clearTweaks(team: number) {
   setTweak(team, 'moveAim', null);
 }
 
-const hasAny = () => Object.keys(all).length > 0;
+// ---------- match speed ----------
+
+export const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
+const SPEED_KEY = 'frsAuto:matchSpeed';
+let speedSetting = (() => {
+  try {
+    const v = Number(localStorage.getItem(SPEED_KEY));
+    return SPEEDS.includes(v) ? v : 1;
+  } catch {
+    return 1;
+  }
+})();
+
+export const matchSpeed = () => speedSetting;
+/** The speed FRS's match should run at right now: yours in Singleplayer, 1 anywhere else. */
+const currentSpeed = () => (readMode().kind === 'singleplayer' ? speedSetting : 1);
+
+export function setMatchSpeed(v: number) {
+  speedSetting = SPEEDS.includes(v) ? v : 1;
+  try {
+    if (speedSetting === 1) localStorage.removeItem(SPEED_KEY);
+    else localStorage.setItem(SPEED_KEY, String(speedSetting));
+  } catch {
+    /* storage blocked */
+  }
+  // a match already running on our copy changes speed straight away
+  const h = w.__frsAutoSim;
+  if (h?.copy && h.speedPost) h.speedPost(currentSpeed());
+}
+
+const hasAny = () => Object.keys(all).length > 0 || speedSetting !== 1;
 
 /** The numbers FRS would send right now: your tweaks in Singleplayer, nothing anywhere else. */
 function currentPatch(): Record<string, Tweaks> {
@@ -103,6 +133,11 @@ interface SimHook {
   version?: string;
   /** set by the newest runtime build */
   swap?: (hook: SimHook, sim: Worker) => boolean;
+  /** tell the copy how fast to run (set by builds with match speed) */
+  speedPost?: (speed: number) => void;
+  /** the current match is sped up or tweaked: keep it off FRS's leaderboard */
+  modified?: boolean;
+  speed?: () => number;
 }
 
 declare const __BUILD_ID__: string;
@@ -124,6 +159,42 @@ self.fetch = function (x, o) { if (!(x instanceof Request)) x = new URL(String(x
 // ...and FRS's code chunks that load later (e.g. the TypeScript engine)
 const realImport = self.importScripts;
 self.importScripts = function () { return realImport.apply(self, Array.prototype.map.call(arguments, (x) => new URL(String(x), ORIGIN).toString())); };
+// Match speed (Singleplayer). FRS steps the match against the clock (performance.now and
+// setTimeout), so this copy gets a clock that runs \`speed\` times as fast. Frames going back to the
+// page are stamped in page time again, and inputs from the page in this clock's time.
+const realPerfNow = performance.now.bind(performance);
+const realSetTimeout = self.setTimeout.bind(self);
+const T0 = performance.timeOrigin;
+let speed = 1, rBase = realPerfNow(), vBase = rBase;
+const vnow = () => vBase + (realPerfNow() - rBase) * speed;
+function setSpeed(s) {
+  s = typeof s === 'number' && isFinite(s) && s > 0 ? s : 1;
+  if (s === speed) return;
+  const v = vnow(); rBase = realPerfNow(); vBase = v; speed = s;
+}
+const toVirt = (abs) => T0 + vBase + (abs - T0 - rBase) * speed;
+const toReal = (abs) => T0 + rBase + (abs - T0 - vBase) / speed;
+try { performance.now = vnow; } catch (_) {}
+self.setTimeout = function (f, d) {
+  const rest = Array.prototype.slice.call(arguments, 2);
+  return realSetTimeout.apply(self, [f, typeof d === 'number' && speed !== 1 ? d / speed : d].concat(rest));
+};
+// A sped-up or tweaked match is kept off FRS's leaderboard: its run checkpoints and log stay here,
+// and the page is told so it can hold back the score (see guardLeaderboard).
+let modified = false;
+function checkModified() {
+  const mine = team != null && patch[String(team)];
+  const now = speed !== 1 || !!(mine && Object.keys(mine).length);
+  if (now && !modified) { modified = true; realPost.call(self, { t: 'frsAutoModified', on: true }); }
+}
+const realPost = self.postMessage;
+self.postMessage = function (m, t) {
+  if (m && typeof m === 'object') {
+    if (m.t === 'frame' && speed !== 1 && typeof m.stepTime === 'number' && isFinite(m.stepTime)) m.stepTime = toReal(m.stepTime);
+    if (modified && (m.t === 'runCp' || m.t === 'runLog')) return;
+  }
+  return t ? realPost.call(self, m, t) : realPost.call(self, m);
+};
 let patch = {};
 let ctx = null;
 function roster() {
@@ -450,11 +521,14 @@ self.addEventListener('message', (e) => {
   const d = e.data;
   if (!d || typeof d !== 'object') return;
   if (d.t === 'frsAutoPatch') { patch = d.patch || {}; e.stopImmediatePropagation(); return; }
+  if (d.t === 'frsAutoSpeed') { setSpeed(d.speed); checkModified(); e.stopImmediatePropagation(); return; }
+  if (d.t === 'input' && speed !== 1 && typeof d.at === 'number') d.at = toVirt(d.at);
   if (d.t === 'frsAutoDebug') { self.postMessage({ t: 'frsAutoDebugReply', d: { ...dbg, autoScore, fieldBalls, preloadBalls, ts, alliance, matchHooked, wasmHooked } }); e.stopImmediatePropagation(); return; }
   if (d.t === 'prepare' || d.t === 'create') {
     if (d.alliance === 'blue' || d.alliance === 'red') alliance = d.alliance;
     if (typeof d.team === 'number') team = d.team;
     self.postMessage({ t: 'frsAutoApplied', r: apply() });
+    if (d.t === 'create') { modified = false; checkModified(); }
     // Singleplayer normally runs on FRS's compiled engine (frs_match.wasm), which can't be reached
     // from here. FRS still ships its TypeScript engine ("TS (Rapier)"), used for any engine other
     // than "wasm": run the match on that one so every shot can be scored / the balls changed.
@@ -462,7 +536,7 @@ self.addEventListener('message', (e) => {
     return;
   }
   // online and replay matches always run on FRS's own numbers
-  if (d.t === 'predict' || d.t === 'rollback' || d.t === 'warmOnline') { patch = {}; apply(); }
+  if (d.t === 'predict' || d.t === 'rollback' || d.t === 'warmOnline') { patch = {}; apply(); setSpeed(1); }
 });
 // FRS's worker bootstrap (turbopack-worker-*.js), with absolute URLs.
 const cfg = JSON.parse(${JSON.stringify(params)});
@@ -523,6 +597,10 @@ function swap(hook: SimHook, sim: Worker): boolean {
       (hook as Any).debug = e.data.d;
       return;
     }
+    if (e.data && e.data.t === 'frsAutoModified') {
+      hook.modified = true;
+      return;
+    }
     if (e.data && e.data.t === 'frsAutoApplied') {
       hook.applied = String(e.data.r ?? '');
       return;
@@ -535,10 +613,15 @@ function swap(hook: SimHook, sim: Worker): boolean {
   };
   copy.onmessageerror = (e: MessageEvent) => s.onmessageerror?.call(sim, e);
   s.postMessage = function (m: Any, t?: Transferable[]) {
-    if (m && SETUP.has(m.t)) hook.post.call(copy, { t: 'frsAutoPatch', patch: hook.patch() });
+    if (m && SETUP.has(m.t)) {
+      if (m.t === 'create') hook.modified = false;
+      hook.post.call(copy, { t: 'frsAutoPatch', patch: hook.patch() });
+      hook.post.call(copy, { t: 'frsAutoSpeed', speed: hook.speed ? hook.speed() : 1 });
+    }
     return t ? hook.post.call(copy, m, t) : hook.post.call(copy, m);
   };
   hook.post.call(copy, { t: 'warm' });
+  hook.speedPost = (v) => hook.post.call(copy, { t: 'frsAutoSpeed', speed: v });
   hook.copy = copy;
   hook.sim = sim;
   hook.version = BUILD;
@@ -573,6 +656,8 @@ export function installTweaks() {
     existing.patch = currentPatch;
     existing.wanted = hasAny;
     existing.swap = swap;
+    existing.speed = currentSpeed;
+    guardLeaderboard();
     watchSetup(existing);
     if (existing.copy && existing.version !== BUILD) {
       const sim = existing.sim as Any;
@@ -596,10 +681,43 @@ export function installTweaks() {
     }
     return;
   }
-  const hook: SimHook = { post: Worker.prototype.postMessage as SimHook['post'], patch: currentPatch, wanted: hasAny, copy: null, applied: '', failed: '', swap };
+  const hook: SimHook = { post: Worker.prototype.postMessage as SimHook['post'], patch: currentPatch, wanted: hasAny, copy: null, applied: '', failed: '', swap, speed: currentSpeed };
   w.__frsAutoSim = hook;
+  guardLeaderboard();
   watchSetup(hook);
 }
+
+/**
+ * FRS posts each Singleplayer run to its public leaderboard ("rebuiltPost" on its leaderboard
+ * socket) and counts it on your account (/account/played). Matches you sped up or tweaked don't
+ * belong there, so those are held back. Installed once per page.
+ */
+function guardLeaderboard() {
+  const g = window as Window & { __frsAutoGuard?: boolean };
+  if (g.__frsAutoGuard) return;
+  g.__frsAutoGuard = true;
+  const modified = () => !!w.__frsAutoSim?.modified;
+  const send = WebSocket.prototype.send;
+  WebSocket.prototype.send = function (this: WebSocket, data: Any) {
+    if (modified() && typeof data === 'string' && /^\{"t":"rebuilt(Post|Run|Cp)"/.test(data)) {
+      // nothing to post: close it so FRS's results screen stops waiting
+      if (data.startsWith('{"t":"rebuiltPost"')) this.close();
+      return;
+    }
+    return send.call(this, data);
+  };
+  const realFetch = window.fetch;
+  window.fetch = function (this: Any, input: RequestInfo | URL, init?: RequestInit) {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (modified() && /\/account\/played\b|\/rebuilt-runs\b/.test(url)) {
+      return Promise.reject(new Error('FRS Auto: this match was sped up or tweaked, so it is not counted'));
+    }
+    return realFetch.call(this, input, init);
+  } as typeof window.fetch;
+}
+
+/** The current match was sped up or tweaked (and is kept off FRS's leaderboard). */
+export const matchModified = () => !!w.__frsAutoSim?.modified;
 
 export interface TweakStatus {
   /** tweaks reach the game (the worker copy is in place) */

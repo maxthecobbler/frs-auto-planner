@@ -9,7 +9,7 @@ import { store } from './storage';
 import { syncFromPlanner } from './sync';
 import { GAME, hiddenRobotBlocker, hiddenRobots, pickedRobot, playHiddenRobot, readDriverDisplay, readFuel, readMode, readPhase, robotInfo } from './game';
 import { Operator, type OperatorWho } from './operator';
-import { BALLS, TWEAKS, clearTweaks, setTweak, tweakStatus, tweaksFor, type BallKey, type TweakKey } from './tweaks';
+import { BALLS, SPEEDS, TWEAKS, clearTweaks, matchModified, matchSpeed, setMatchSpeed, setTweak, tweakStatus, tweaksFor, type BallKey, type TweakKey } from './tweaks';
 
 declare const __BUILD_VERSION__: string;
 
@@ -130,6 +130,11 @@ export function mountHud(runner: Runner, recorder: Recorder) {
         <label class="row" style="margin-top:8px;justify-content:flex-start" title="Every ball you shoot counts in your alliance's hub 1.5 s after it leaves the shooter, wherever it lands. These matches run on FRS's TypeScript engine instead of its compiled one, so physics can feel slightly different."><input type="checkbox" data-tweak-auto-score> Every shot scores (1.5 s after shooting)</label>
         <div class="row" style="margin-top:6px"><button class="b" data-tweak-reset>Reset to FRS</button></div>
         <div class="muted" data-tweak-msg style="margin-top:6px"></div>
+      </details>
+      <details data-speed data-rebuilt-only><summary>Match speed <span class="tag" data-speed-tag hidden></span></summary>
+        <div class="muted" style="margin-top:6px">Run your Singleplayer matches faster or in slow motion. The whole match changes speed: robots, balls and the clock.</div>
+        <div class="row" style="margin-top:6px"><label for="frs-speed" style="flex:none">Speed</label><select id="frs-speed" data-speed-pick>${SPEEDS.map((v) => `<option value="${v}">${v}×${v === 1 ? ' (normal)' : ''}</option>`).join('')}</select></div>
+        <div class="muted" data-speed-msg style="margin-top:6px"></div>
       </details>
       <details data-operator data-rebuilt-only><summary>Operator (shift countdown) <span class="tag on" data-op-tag hidden>on</span></summary>
         <div class="muted" style="margin-top:6px">Counts down out loud to each hub shift, then says which hub is active. Works in Ranked too.</div>
@@ -727,6 +732,32 @@ export function mountHud(runner: Runner, recorder: Recorder) {
   });
   $('[data-op-test]').addEventListener('click', () => operator.test());
 
+  // match speed (Rebuilt, Singleplayer)
+  const speedPick = $<HTMLSelectElement>('[data-speed-pick]');
+  const speedMsg = $<HTMLDivElement>('[data-speed-msg]');
+  const speedTag = $<HTMLSpanElement>('[data-speed-tag]');
+  speedPick.value = String(matchSpeed());
+  speedPick.addEventListener('change', () => {
+    setMatchSpeed(Number(speedPick.value));
+    speedPick.blur();
+    updateSpeed();
+  });
+  const updateSpeed = () => {
+    const v = matchSpeed();
+    const mode = readMode();
+    const st = tweakStatus();
+    let msg: string;
+    if (v === 1) msg = 'Normal speed.';
+    else if (mode.kind !== 'singleplayer') msg = `Not in this match: ${v}× only applies in Singleplayer.`;
+    else if (!st.live) msg = `${v}× starts with your next Singleplayer match (or press R to restart this one).`;
+    else msg = `${v}× in Singleplayer. Changes apply right away.`;
+    if (v !== 1 || matchModified()) msg += ' Sped-up and tweaked matches are not posted to FRS\'s leaderboard or counted on your account.';
+    speedMsg.textContent = msg;
+    speedTag.hidden = v === 1;
+    speedTag.textContent = v + '×';
+    speedTag.className = 'tag' + (v !== 1 && mode.kind === 'singleplayer' && st.live ? ' on' : '');
+  };
+
   const iv = setInterval(() => {
     if (hasRoster) {
       try {
@@ -745,6 +776,11 @@ export function mountHud(runner: Runner, recorder: Recorder) {
       }
       try {
         updateTweaks();
+      } catch {
+        /* ignore */
+      }
+      try {
+        if (hasRoster) updateSpeed();
       } catch {
         /* ignore */
       }

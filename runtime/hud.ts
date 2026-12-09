@@ -7,7 +7,7 @@ import type { Runner } from './runner';
 import type { Recorder } from './recorder';
 import { store } from './storage';
 import { syncFromPlanner } from './sync';
-import { GAME, hiddenRobotBlocker, hiddenRobots, pickedRobot, playHiddenRobot, readDriverDisplay, readFuel, readMode, readPhase, robotInfo } from './game';
+import { GAME, matchId, readShifts, restartSingleplayer, hiddenRobotBlocker, hiddenRobots, pickedRobot, playHiddenRobot, readDriverDisplay, readFuel, readMode, readPhase, robotInfo } from './game';
 import { Operator, type OperatorWho } from './operator';
 import { BALLS, SPEEDS, TWEAKS, clearTweaks, matchModified, matchSpeed, setMatchSpeed, setTweak, tweakStatus, tweaksFor, type BallKey, type TweakKey } from './tweaks';
 
@@ -131,10 +131,13 @@ export function mountHud(runner: Runner, recorder: Recorder) {
         <div class="row" style="margin-top:6px"><button class="b" data-tweak-reset>Reset to FRS</button></div>
         <div class="muted" data-tweak-msg style="margin-top:6px"></div>
       </details>
-      <details data-speed data-rebuilt-only><summary>Match speed <span class="tag" data-speed-tag hidden></span></summary>
+      <details data-speed data-rebuilt-only><summary>Match speed &amp; restart <span class="tag" data-speed-tag hidden></span></summary>
         <div class="muted" style="margin-top:6px">Run your Singleplayer matches faster or in slow motion. The whole match changes speed: robots, balls and the clock.</div>
         <div class="row" style="margin-top:6px"><label for="frs-speed" style="flex:none">Speed</label><select id="frs-speed" data-speed-pick>${SPEEDS.map((v) => `<option value="${v}">${v}×${v === 1 ? ' (normal)' : ''}</option>`).join('')}</select></div>
         <div class="muted" data-speed-msg style="margin-top:6px"></div>
+        <label class="row" style="margin-top:8px;justify-content:flex-start" title="When a Singleplayer match ends, start the next one by itself, like pressing R."><input type="checkbox" data-restart-on> Auto restart when a match ends</label>
+        <div class="grid"><label for="frs-restart-delay">Restart after (s)</label><input id="frs-restart-delay" type="number" min="1" max="60" step="1" data-restart-delay></div>
+        <div class="muted" data-restart-msg style="margin-top:6px"></div>
       </details>
       <details data-operator data-rebuilt-only><summary>Operator (shift countdown) <span class="tag on" data-op-tag hidden>on</span></summary>
         <div class="muted" style="margin-top:6px">Counts down out loud to each hub shift, then says which hub is active. Works in Ranked too.</div>
@@ -758,8 +761,60 @@ export function mountHud(runner: Runner, recorder: Recorder) {
     speedTag.className = 'tag' + (v !== 1 && mode.kind === 'singleplayer' && st.live ? ' on' : '');
   };
 
+  // auto restart (Rebuilt, Singleplayer)
+  const restartOn = $<HTMLInputElement>('[data-restart-on]');
+  const restartDelay = $<HTMLInputElement>('[data-restart-delay]');
+  const restartMsg = $<HTMLDivElement>('[data-restart-msg]');
+  const restartCfg = () => ({ on: false, delay: 5, ...(store.settings().autoRestart ?? {}) });
+  restartOn.checked = restartCfg().on;
+  restartDelay.value = String(restartCfg().delay);
+  restartOn.addEventListener('change', () => store.setSettings({ autoRestart: { ...restartCfg(), on: restartOn.checked } }));
+  restartDelay.addEventListener('change', () => {
+    const v = Math.round(parseFloat(restartDelay.value));
+    const delay = Number.isFinite(v) ? Math.min(60, Math.max(1, v)) : restartCfg().delay;
+    restartDelay.value = String(delay);
+    store.setSettings({ autoRestart: { ...restartCfg(), delay } });
+  });
+  // the match that ended, and when (page time) it should restart
+  let ended: { id: number | null; at: number } | null = null;
+  let restarts = 0;
+  const tickRestart = () => {
+    const cfg = restartCfg();
+    const phase = readShifts()?.phase ?? null;
+    const id = matchId();
+    if (phase !== 'done' || (ended && ended.id !== id)) ended = null;
+    if (!cfg.on) {
+      restartMsg.textContent = '';
+      ended = null;
+      return;
+    }
+    if (readMode().kind !== 'singleplayer') {
+      restartMsg.textContent = 'Only restarts Singleplayer matches.';
+      return;
+    }
+    if (phase !== 'done') {
+      restartMsg.textContent = restarts ? `Restarted ${restarts} match${restarts === 1 ? '' : 'es'} so far.` : 'Restarts each match when it ends.';
+      return;
+    }
+    ended ??= { id, at: performance.now() + cfg.delay * 1000 };
+    const left = Math.ceil((ended.at - performance.now()) / 1000);
+    if (left > 0) {
+      restartMsg.textContent = `Match over: restarting in ${left} s.`;
+      return;
+    }
+    if (restartSingleplayer()) {
+      restarts++;
+      ended = null;
+    } else restartMsg.textContent = "Couldn't restart this match: press R.";
+  };
+
   const iv = setInterval(() => {
     if (hasRoster) {
+      try {
+        tickRestart();
+      } catch {
+        /* ignore */
+      }
       try {
         operator.tick();
         opStatus.textContent = operator.status.line;

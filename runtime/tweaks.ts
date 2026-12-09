@@ -80,7 +80,7 @@ export function clearTweaks(team: number) {
 
 // ---------- match speed ----------
 
-export const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
+export const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 10];
 const SPEED_KEY = 'frsAuto:matchSpeed';
 let speedSetting = (() => {
   try {

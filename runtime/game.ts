@@ -594,3 +594,18 @@ export function readShifts(): { phase: string; clock: number; firstInactive: 're
   const fi = v.firstInactive === 'red' || v.firstInactive === 'blue' ? v.firstInactive : null;
   return { phase: v.phase, clock: v.clock, firstInactive: fi };
 }
+
+/** FRS's id for the match on screen (it goes up on every restart), or null. */
+export function matchId(): number | null {
+  const id = gameState()?.matchId;
+  return typeof id === 'number' ? id : null;
+}
+
+/** Restart the Singleplayer match on screen, like FRS's own Restart (R). Returns false if it couldn't. */
+export function restartSingleplayer(): boolean {
+  const g = gameState();
+  if (!g || g.online || g.screen !== 'match' || typeof g.restartMatch !== 'function') return false;
+  if (readMode().kind !== 'singleplayer') return false;
+  g.restartMatch();
+  return true;
+}

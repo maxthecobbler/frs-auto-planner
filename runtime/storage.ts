@@ -15,6 +15,8 @@ export interface Settings {
   kTheta: number; // 1/s, heading correction
   /** shift callouts (Rebuilt) */
   operator?: Partial<OperatorSettings>;
+  /** restart Singleplayer matches by themselves when they end */
+  autoRestart?: { on: boolean; delay: number };
 }
 
 export const DEFAULT_SETTINGS: Settings = {

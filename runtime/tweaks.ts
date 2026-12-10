@@ -464,14 +464,17 @@ function addBots(o) {
   };
   for (let i = 0; i < Math.min(2, botCfg.partners); i++) add(myAl, homeSpots[i]);
   const defend = botCfg.defender;
-  for (let i = 0; i < Math.min(defend ? 2 : 3, botCfg.opponents); i++) add(other, SPOTS[[1, 2, 0][i]]);
+  // the other alliance: every robot gets its own spot (robots started on top of each other
+  // keep FRS's match from starting)
+  const theirSpots = [2.5, 5.6, 1.1, 7.0];
+  for (let i = 0; i < Math.min(defend ? 2 : 3, botCfg.opponents); i++) add(other, theirSpots.shift());
   if (defend) {
     const all = (roster() || []).concat(menuTeams());
     const team = all.find((t) => t && t.number === DEFENDER_TEAM);
     if (!team) dbg.error = 'bots: MadTown (1323) is not in the roster';
     else {
       // it starts on its own starting line like any robot, then drives over to your zone
-      o.robots.push({ id, team, alliance: other, start: place(other, 4.03 + 1.6), preload: 0, local: false });
+      o.robots.push({ id, team, alliance: other, start: place(other, theirSpots.shift()), preload: 0, local: false });
       bots.push({ id, alliance: other, frame: myAl, team, role: 'defend', mode: 'defend', since: 0, last: null, backUntil: 0, back: [0, 0], tgt: -1, lane: 1, seen: [], block: false });
       id++;
     }

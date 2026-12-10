@@ -53,7 +53,7 @@ describe('robot tweaks worker hand-over', () => {
     sim.onmessage = () => {};
     sim.postMessage({ t: 'prepare', team: 2910, alliance: 'blue' });
     const copyA = FakeWorker.made[1];
-    expect(copyA.sent.map((m) => m.t)).toEqual(['warm', 'frsAutoPatch', 'frsAutoSpeed', 'prepare']);
+    expect(copyA.sent.map((m) => m.t)).toEqual(['warm', 'frsAutoBots', 'frsAutoPatch', 'frsAutoSpeed', 'prepare']);
     expect((globalThis as any).__frsAutoSim.version).toBe('A');
 
     const b = await loadBuild('B');
@@ -66,7 +66,7 @@ describe('robot tweaks worker hand-over', () => {
     sim.postMessage({ t: 'create', team: 2910, alliance: 'blue' });
     const copyB = FakeWorker.made[2];
     expect(copyA.terminated).toBe(true);
-    expect(copyB.sent.map((m) => m.t)).toEqual(['warm', 'frsAutoPatch', 'frsAutoSpeed', 'create']);
+    expect(copyB.sent.map((m) => m.t)).toEqual(['warm', 'frsAutoBots', 'frsAutoPatch', 'frsAutoSpeed', 'create']);
     expect((globalThis as any).__frsAutoSim.version).toBe('B');
     sim.postMessage({ t: 'input', input: {} });
     expect(copyB.sent.at(-1).t).toBe('input');

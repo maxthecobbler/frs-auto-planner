@@ -108,7 +108,42 @@ export function setMatchSpeed(v: number) {
   if (h?.copy && h.speedPost) h.speedPost(currentSpeed());
 }
 
-const hasAny = () => Object.keys(all).length > 0 || speedSetting !== 1;
+// ---------- bots ----------
+
+export type BotSkill = 'easy' | 'normal' | 'hard';
+export interface BotSettings {
+  /** robots on your alliance (0-2) */
+  partners: number;
+  /** robots on the other alliance (0-3) */
+  opponents: number;
+  skill: BotSkill;
+}
+const BOTS_KEY = 'frsAuto:bots';
+let botSetting: BotSettings = (() => {
+  const d: BotSettings = { partners: 0, opponents: 0, skill: 'normal' };
+  try {
+    const v = JSON.parse(localStorage.getItem(BOTS_KEY) || 'null');
+    return v && typeof v === 'object' ? { ...d, ...v } : d;
+  } catch {
+    return d;
+  }
+})();
+export const botSettings = (): BotSettings => ({ ...botSetting });
+export function setBotSettings(patch: Partial<BotSettings>) {
+  botSetting = { ...botSetting, ...patch };
+  botSetting.partners = Math.max(0, Math.min(2, Math.round(botSetting.partners) || 0));
+  botSetting.opponents = Math.max(0, Math.min(3, Math.round(botSetting.opponents) || 0));
+  try {
+    localStorage.setItem(BOTS_KEY, JSON.stringify(botSetting));
+  } catch {
+    /* storage blocked */
+  }
+}
+const botsWanted = () => botSetting.partners > 0 || botSetting.opponents > 0;
+/** The bots FRS's match should get right now: yours in Singleplayer, none anywhere else. */
+const currentBots = (): BotSettings => (readMode().kind === 'singleplayer' ? botSetting : { partners: 0, opponents: 0, skill: botSetting.skill });
+
+const hasAny = () => Object.keys(all).length > 0 || speedSetting !== 1 || botsWanted();
 
 /** The numbers FRS would send right now: your tweaks in Singleplayer, nothing anywhere else. */
 function currentPatch(): Record<string, Tweaks> {
@@ -138,6 +173,7 @@ interface SimHook {
   /** the current match is sped up or tweaked: keep it off FRS's leaderboard */
   modified?: boolean;
   speed?: () => number;
+  bots?: () => BotSettings;
 }
 
 declare const __BUILD_ID__: string;
@@ -184,7 +220,7 @@ self.setTimeout = function (f, d) {
 let modified = false;
 function checkModified() {
   const mine = team != null && patch[String(team)];
-  const now = speed !== 1 || !!(mine && Object.keys(mine).length);
+  const now = speed !== 1 || !!(mine && Object.keys(mine).length) || botsOn();
   if (now && !modified) { modified = true; realPost.call(self, { t: 'frsAutoModified', on: true }); }
 }
 const realPost = self.postMessage;
@@ -197,6 +233,7 @@ self.postMessage = function (m, t) {
 };
 let patch = {};
 let ctx = null;
+let rosterExports = null;
 function roster() {
   if (!ctx && self.TURBOPACK) {
     const id = 'frsauto-' + Math.random().toString(36).slice(2);
@@ -208,7 +245,7 @@ function roster() {
   if (!ctx || !ctx.c) return null;
   for (const m of ctx.c.values()) {
     let e; try { e = m && m.exports; } catch (_) { continue; }
-    if (e && Array.isArray(e.ALL_TEAMS)) return e.ALL_TEAMS;
+    if (e && Array.isArray(e.ALL_TEAMS)) { rosterExports = e; return e.ALL_TEAMS; }
   }
   // Not loaded yet (the first match message): load the roster module now, before FRS builds the robot.
   if (ctx.M && typeof ctx.r === 'function') {
@@ -218,7 +255,7 @@ function roster() {
       if (!src.includes('"ALL_TEAMS"')) continue;
       try {
         const e = ctx.r(mid);
-        if (e && Array.isArray(e.ALL_TEAMS)) return e.ALL_TEAMS;
+        if (e && Array.isArray(e.ALL_TEAMS)) { rosterExports = e; return e.ALL_TEAMS; }
       } catch (_) {}
     }
   }
@@ -319,7 +356,7 @@ function adjustOptions(o) {
   dbg.adjusted++;
 }
 // counters for the panel's debug readout (frsAutoDebug)
-const dbg = { steadied: 0, adjusted: 0, matches: 0, launches: 0, shots: 0, queued: 0, due: 0, takeIn: 0, taken: 0, wentIn: 0, carried: 0, full: 0, error: '' };
+const dbg = { bots: 0, steadied: 0, adjusted: 0, matches: 0, launches: 0, shots: 0, queued: 0, due: 0, takeIn: 0, taken: 0, wentIn: 0, carried: 0, full: 0, error: '' };
 function patchFuel(proto) {
   if (!proto || proto.__frsAuto || typeof proto.launch !== 'function') return;
   proto.__frsAuto = true;
@@ -370,6 +407,187 @@ function patchHub(hub, mine) {
     return step.apply(this, arguments);
   };
 }
+// ---------- bots (Singleplayer) ----------
+// Extra robots, driven by the code below. FRS's match engines (compiled and TypeScript) build a
+// match from a list of robots and step every robot from a map of controls by robot id, so bots
+// are added to Singleplayer's list when the match is created and get their controls each step.
+// In AUTO they run FRS's own auto for their robot (no controls = FRS's auto keeps driving).
+// Field numbers are FRS's (metres, blue-origin "field" coordinates fx/fy).
+let botCfg = { partners: 0, opponents: 0, skill: 'normal' };
+const botsOn = () => botCfg.partners > 0 || botCfg.opponents > 0;
+const FIELD_L = 16.540988, FIELD_W = 8.069326, HUB_X = 4.028694, HUB_Y = 4.034663, START_LINE = 3.977894;
+const BUMP_X = [4.0617, 5.1895]; // a bump's extent from the alliance wall
+const LANES = [2.5105, 5.5585]; // the middle of each bump (robots cross the bumps here)
+const SHOOT_X = BUMP_X[0] - 1.1; // FRS's own autos shoot from here (in front of the hub's bumps)
+const TELEOP = new Set(['transition', 'shift1', 'shift2', 'shift3', 'shift4', 'endgame']);
+const SKILL = { easy: { speed: 0.55, full: 0.6 }, normal: { speed: 0.8, full: 0.8 }, hard: { speed: 1, full: 0.9 } };
+let bots = []; // per bot: { id, alliance, team, ...state }
+const wrapA = (a) => { a %= 2 * Math.PI; if (a > Math.PI) a -= 2 * Math.PI; if (a <= -Math.PI) a += 2 * Math.PI; return a; };
+function menuTeams() {
+  roster();
+  const list = rosterExports && Array.isArray(rosterExports.TEAMS) ? rosterExports.TEAMS : rosterExports && rosterExports.ALL_TEAMS;
+  return Array.isArray(list) ? list.filter((t) => t && typeof t.number === 'number' && t.drive && !t.driveOnly) : [];
+}
+/** Add the bots to a Singleplayer match's robot list (before FRS builds the match). */
+function addBots(o) {
+  bots = [];
+  if (!botsOn() || !o || typeof o !== 'object' || !o.solo || o.builderAuto || !Array.isArray(o.robots) || o.robots.length !== 1) return;
+  const me = o.robots[0];
+  if (!me || !me.team) return;
+  const pool = menuTeams();
+  if (!pool.length) { dbg.error = 'bots: no robots in the roster'; return; }
+  const pick = () => pool[Math.floor(Math.random() * pool.length)];
+  const myAl = me.alliance === 'red' ? 'red' : 'blue';
+  const other = myAl === 'blue' ? 'red' : 'blue';
+  // starting spots across the alliance's starting line, away from the player
+  const SPOTS = [1.1, 2.5, 5.6, 7.0];
+  const myY = me.start && typeof me.start.fy === 'number' ? (myAl === 'blue' ? me.start.fy : FIELD_W - me.start.fy) : 4;
+  const homeSpots = SPOTS.slice().sort((a, b) => Math.abs(b - myY) - Math.abs(a - myY));
+  let id = 1;
+  const place = (alliance, ay) => {
+    const ax = START_LINE - 0.6;
+    return alliance === 'blue' ? { fx: ax, fy: ay, headingDeg: 180 } : { fx: FIELD_L - ax, fy: FIELD_W - ay, headingDeg: 0 };
+  };
+  const add = (alliance, ay) => {
+    const team = pick();
+    o.robots.push({ id, team, alliance, start: place(alliance, ay), preload: 8, local: false });
+    bots.push({ id, alliance, team, mode: 'collect', since: 0, wp: null, stuckAt: 0, last: null, backUntil: 0, back: [0, 0], tgt: -1, lane: ay < HUB_Y ? 0 : 1 });
+    id++;
+  };
+  for (let i = 0; i < Math.min(2, botCfg.partners); i++) add(myAl, homeSpots[i]);
+  for (let i = 0; i < Math.min(3, botCfg.opponents); i++) add(other, SPOTS[[1, 2, 0][i]]);
+  dbg.bots = bots.length;
+}
+/** Wrap a new match's step(controls) so the bots drive. */
+function driveBots(sim) {
+  if (!sim || sim.__frsBots || typeof sim.step !== 'function' || !bots.length) return;
+  sim.__frsBots = true;
+  const mine = bots.slice();
+  const step = sim.step;
+  sim.step = function (inputs) {
+    try { if (inputs && typeof inputs.set === 'function') botInputs(this, mine, inputs); } catch (e) { dbg.error = 'bots: ' + String(e && e.message); }
+    return step.apply(this, arguments);
+  };
+}
+function botInputs(sim, list, inputs) {
+  const v = typeof sim.views === 'function' ? sim.views() : sim.view;
+  if (!v || !Array.isArray(v.robots)) return;
+  if (!TELEOP.has(v.phase)) { for (const b of list) inputs.delete(b.id); return; }
+  const t = typeof v.elapsed === 'number' ? v.elapsed : 0;
+  const sk = SKILL[botCfg.skill] || SKILL.normal;
+  const fuel = v.fuel;
+  for (const b of list) {
+    const r = v.robots.find((x) => x && x.id === b.id);
+    if (!r || !r.pos || !r.quat) { inputs.delete(b.id); continue; }
+    inputs.set(b.id, botDrive(b, r, v, fuel, t, sk));
+  }
+}
+/** Alliance coordinates: x from our own alliance wall, y mirrored with it. */
+function toA(b, fx, fy) { return b.alliance === 'blue' ? [fx, fy] : [FIELD_L - fx, FIELD_W - fy]; }
+function botDrive(b, r, v, fuel, t, sk) {
+  const out = { x: 0, y: 0, turn: 0, intake: false, score: false, outtake: false, fieldRelative: true };
+  const fx = r.pos[0] + FIELD_L / 2, fy = FIELD_W / 2 - r.pos[2];
+  const q = r.quat;
+  const heading = Math.atan2(-(2 * (q[0] * q[2] - q[3] * q[1])), 1 - 2 * (q[1] * q[1] + q[2] * q[2]));
+  const [ax, ay] = toA(b, fx, fy);
+  // balls on board: FRS's count if it has one, else balls held near the robot
+  let held = typeof r.hopperFuel === 'number' && r.hopperFuel > 0 ? r.hopperFuel : 0;
+  if (!held && fuel && fuel.where && fuel.pos) {
+    for (let i = 0; i < fuel.count; i++) if (fuel.where[i] === 2 && Math.hypot(fuel.pos[3 * i] - r.pos[0], fuel.pos[3 * i + 2] - r.pos[2]) < 1) held++;
+  }
+  const cap = typeof r.hopperCapacity === 'number' && r.hopperCapacity > 0 ? r.hopperCapacity : (b.team.hopper && b.team.hopper.capacity) || 30;
+  const hub = v.hubs && v.hubs[b.alliance];
+  const active = hub ? !!hub.active : true;
+  // stuck: barely moved for 1.5 s while trying to drive: back off for a moment
+  if (!b.last || t - b.last.t > 1.5) {
+    if (b.last && b.moving && Math.hypot(fx - b.last.fx, fy - b.last.fy) < 0.2) {
+      b.backUntil = t + 0.8;
+      b.back = [Math.cos(heading + Math.PI) * 0.7, Math.sin(heading + Math.PI) * 0.7];
+      b.tgt = -1;
+      b.lane = 1 - b.lane;
+    }
+    b.last = { t, fx, fy };
+  }
+  if (t < b.backUntil) return stick(out, b, b.back[0], b.back[1], 0);
+  // what to do
+  if (b.mode === 'collect') {
+    if (held >= cap * sk.full || (active && held >= 5 && t - b.since > 10)) { b.mode = 'score'; b.since = t; }
+  } else if (held === 0 && t - b.since > 1.5) { b.mode = 'collect'; b.since = t; b.tgt = -1; }
+  if (b.mode === 'score') {
+    const spot = [SHOOT_X, LANES[b.lane]];
+    const d = Math.hypot(spot[0] - ax, spot[1] - ay);
+    if (d > 0.3) return goTo(out, b, ax, ay, heading, spot[0], spot[1], sk.speed, false);
+    b.moving = false;
+    // at the spot: face the hub and shoot while our hub counts
+    const [hx, hy] = toA(b, HUB_X, HUB_Y);
+    const want = Math.atan2(hy - fy, hx - fx);
+    out.turn = Math.max(-1, Math.min(1, 1.5 * wrapA(want - heading)));
+    out.score = active || v.phase === 'endgame';
+    // our hub is off: top up meanwhile (unless there was nothing left to pick up a moment ago)
+    if (!active && held < cap * sk.full && v.phase !== 'endgame' && t - b.since > 3 && t > (b.emptyUntil || 0)) { b.mode = 'collect'; b.since = t; }
+    return out;
+  }
+  // collect: nearest ball on the floor on our side of the field
+  if (b.tgt < 0 || !fuel || fuel.where[b.tgt] !== 0 || t - (b.tgtAt || 0) > 6) {
+    b.tgt = -1;
+    b.tgtAt = t;
+    let best = 1e9;
+    if (fuel && fuel.where && fuel.pos) {
+      for (let i = 0; i < fuel.count; i++) {
+        if (fuel.where[i] !== 0) continue;
+        const [bx, by] = toA(b, fuel.pos[3 * i] + FIELD_L / 2, FIELD_W / 2 - fuel.pos[3 * i + 2]);
+        if (bx > FIELD_L / 2 + 0.5 || bx < 0.4 || by < 0.3 || by > FIELD_W - 0.3) continue; // our half only, off the walls
+        if (bx > BUMP_X[0] - 0.5 && bx < BUMP_X[1] + 0.4) continue; // on a bump or by the hub
+        const d = Math.hypot(bx - ax, by - ay) + (bx < BUMP_X[0] !== ax < BUMP_X[0] ? 2 : 0) + Math.random() * 0.3;
+        if (d < best) { best = d; b.tgt = i; }
+      }
+    }
+  }
+  if (b.tgt < 0) {
+    // nothing left to pick up on our side: go shoot what we have, or wait by the bumps
+    b.emptyUntil = t + 5;
+    if (held > 0) { b.mode = 'score'; b.since = t; }
+    b.moving = false;
+    return held > 0 ? out : goTo(out, b, ax, ay, heading, BUMP_X[1] + 1, LANES[b.lane], sk.speed * 0.5, false);
+  }
+  const [tx, ty] = toA(b, fuel.pos[3 * b.tgt] + FIELD_L / 2, FIELD_W / 2 - fuel.pos[3 * b.tgt + 2]);
+  return goTo(out, b, ax, ay, heading, tx, ty, sk.speed, true);
+}
+/** Drive toward (tx, ty) in alliance coordinates, crossing between zones over a bump's middle. */
+function goTo(out, b, ax, ay, heading, tx, ty, speed, intake) {
+  const home = (x) => x < BUMP_X[0] - 0.15, neutral = (x) => x > BUMP_X[1] + 0.15;
+  const inHome = home(ax), tHome = home(tx);
+  const lane = LANES[b.lane];
+  let gx = tx, gy = ty, slow = 1;
+  if (!inHome && !neutral(ax)) {
+    // on a bump: keep going straight over it
+    gx = tHome ? BUMP_X[0] - 0.8 : BUMP_X[1] + 0.8; gy = lane; slow = 0.7;
+  } else if (inHome !== tHome) {
+    // line up with the bump's middle on our side first, then cross
+    const edge = inHome ? BUMP_X[0] - 0.6 : BUMP_X[1] + 0.6;
+    if (Math.abs(ay - lane) > 0.3 || Math.abs(ax - edge) > 0.5) { gx = edge; gy = lane; }
+    else { gx = inHome ? BUMP_X[1] + 0.8 : BUMP_X[0] - 0.8; gy = lane; slow = 0.7; }
+  }
+  const dx = gx - ax, dy = gy - ay, d = Math.hypot(dx, dy);
+  b.moving = d > 0.2;
+  if (d < 0.05) return out;
+  out.intake = intake;
+  const k = speed * slow * Math.min(1, 0.25 + d) / d;
+  // alliance coords -> field coords: the same for blue, flipped for red
+  const s = b.alliance === 'blue' ? 1 : -1;
+  // like FRS's own autos: the robot drives with its intake leading
+  const lead = b.team.intake && b.team.intake.sides ? Math.PI / 2 : Math.PI;
+  const travel = Math.atan2(dy * s, dx * s);
+  return stick(out, b, dx * k * s, dy * k * s, Math.max(-1, Math.min(1, 1.5 * wrapA(travel + lead - heading))));
+}
+/** Field-direction velocity (fraction of top speed) -> FRS's controls (driver's view, flipped for red). */
+function stick(out, b, vfx, vfy, turn) {
+  const s = b.alliance === 'blue' ? 1 : -1;
+  out.y = vfx * s;
+  out.x = -vfy * s;
+  out.turn = turn;
+  return out;
+}
 function hookMatches() {
   if (matchHooked) return true;
   if (!ctx || !ctx.c) return false;
@@ -383,6 +601,7 @@ function hookMatches() {
       // MatchSim.create is async (it waits for the game engine): patch the match once it exists.
       const patchMatch = (g) => {
         dbg.matches++;
+        try { driveBots(g); } catch (_) {}
         try { if (g && g.fuel) { g.fuel.__frsMatch = g; patchFuel(Object.getPrototypeOf(g.fuel)); } } catch (_) {}
         try {
           if (g && g.hubs) for (const side of ['blue', 'red']) patchHub(g.hubs[side], () => autoScore && side === alliance);
@@ -390,6 +609,7 @@ function hookMatches() {
       };
       v.create = function () {
         try { adjustOptions(arguments[0]); } catch (e) { dbg.error = String(e && e.message); }
+        try { addBots(arguments[0]); } catch (e) { dbg.error = 'bots: ' + String(e && e.message); }
         const g = create.apply(this, arguments);
         if (g && typeof g.then === 'function') g.then(patchMatch, () => {});
         else patchMatch(g);
@@ -430,11 +650,14 @@ function hookWasm() {
   if (!cls) return false;
   const create = cls.prototype.create;
   cls.prototype.create = function (o) {
-    if (ts || (fieldBalls <= 0 && preloadBalls < 0)) return create.call(this, o);
+    if (ts || (fieldBalls <= 0 && preloadBalls < 0 && !botsOn())) return create.call(this, o);
     const mine = o && Array.isArray(o.robots) ? { ...o, robots: o.robots.map((r) => ({ ...r })) } : o;
     try { adjustOptions(mine); } catch (e) { dbg.error = String(e && e.message); return create.call(this, o); }
+    try { addBots(mine); } catch (e) { dbg.error = 'bots: ' + String(e && e.message); }
     try {
-      return create.call(this, mine);
+      const sim = create.call(this, mine);
+      try { driveBots(sim); } catch (_) {}
+      return sim;
     } catch (e) {
       // the engine refused our numbers: start FRS's normal match and say so in the panel
       dbg.error = String(e && e.message);
@@ -459,7 +682,8 @@ function apply() {
   moveAim = me && typeof me.moveAim === 'number' && me.moveAim > 0 ? Math.min(100, me.moveAim) / 100 : 0;
   ts = autoScore || fieldBalls > WASM_MAX_FUEL || moveAim > 0;
   const balls = fieldBalls > 0 || preloadBalls >= 0;
-  const hooked = ts ? hookMatches() : balls ? hookWasm() : false;
+  const hooked = ts ? hookMatches() : balls || botsOn() ? hookWasm() : false;
+  if (botsOn()) done.push(team + ' bots ' + botCfg.partners + '+' + botCfg.opponents + (hooked ? '' : ' (not available)'));
   const how = !hooked ? ' (not available)' : ts ? ' (TypeScript engine)' : '';
   if (autoScore) done.push(team + ' every shot scores' + how);
   if (moveAim > 0) done.push(team + ' moveAim ' + Math.round(moveAim * 100) + '%' + how);
@@ -521,6 +745,7 @@ self.addEventListener('message', (e) => {
   const d = e.data;
   if (!d || typeof d !== 'object') return;
   if (d.t === 'frsAutoPatch') { patch = d.patch || {}; e.stopImmediatePropagation(); return; }
+  if (d.t === 'frsAutoBots') { const c = d.bots || {}; botCfg = { partners: Math.max(0, Math.min(2, c.partners | 0)), opponents: Math.max(0, Math.min(3, c.opponents | 0)), skill: SKILL[c.skill] ? c.skill : 'normal' }; e.stopImmediatePropagation(); return; }
   if (d.t === 'frsAutoSpeed') { setSpeed(d.speed); checkModified(); e.stopImmediatePropagation(); return; }
   if (d.t === 'input' && speed !== 1 && typeof d.at === 'number') d.at = toVirt(d.at);
   if (d.t === 'frsAutoDebug') { self.postMessage({ t: 'frsAutoDebugReply', d: { ...dbg, autoScore, fieldBalls, preloadBalls, ts, alliance, matchHooked, wasmHooked } }); e.stopImmediatePropagation(); return; }
@@ -536,7 +761,7 @@ self.addEventListener('message', (e) => {
     return;
   }
   // online and replay matches always run on FRS's own numbers
-  if (d.t === 'predict' || d.t === 'rollback' || d.t === 'warmOnline') { patch = {}; apply(); setSpeed(1); }
+  if (d.t === 'predict' || d.t === 'rollback' || d.t === 'warmOnline') { patch = {}; botCfg = { partners: 0, opponents: 0, skill: 'normal' }; apply(); setSpeed(1); }
 });
 // FRS's worker bootstrap (turbopack-worker-*.js), with absolute URLs.
 const cfg = JSON.parse(${JSON.stringify(params)});
@@ -615,6 +840,7 @@ function swap(hook: SimHook, sim: Worker): boolean {
   s.postMessage = function (m: Any, t?: Transferable[]) {
     if (m && SETUP.has(m.t)) {
       if (m.t === 'create') hook.modified = false;
+      hook.post.call(copy, { t: 'frsAutoBots', bots: hook.bots ? hook.bots() : null });
       hook.post.call(copy, { t: 'frsAutoPatch', patch: hook.patch() });
       hook.post.call(copy, { t: 'frsAutoSpeed', speed: hook.speed ? hook.speed() : 1 });
     }
@@ -657,6 +883,7 @@ export function installTweaks() {
     existing.wanted = hasAny;
     existing.swap = swap;
     existing.speed = currentSpeed;
+    existing.bots = currentBots;
     guardLeaderboard();
     watchSetup(existing);
     if (existing.copy && existing.version !== BUILD) {
@@ -681,7 +908,7 @@ export function installTweaks() {
     }
     return;
   }
-  const hook: SimHook = { post: Worker.prototype.postMessage as SimHook['post'], patch: currentPatch, wanted: hasAny, copy: null, applied: '', failed: '', swap, speed: currentSpeed };
+  const hook: SimHook = { post: Worker.prototype.postMessage as SimHook['post'], patch: currentPatch, wanted: hasAny, copy: null, applied: '', failed: '', swap, speed: currentSpeed, bots: currentBots };
   w.__frsAutoSim = hook;
   guardLeaderboard();
   watchSetup(hook);

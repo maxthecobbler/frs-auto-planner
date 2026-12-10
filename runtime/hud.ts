@@ -9,7 +9,7 @@ import { store } from './storage';
 import { syncFromPlanner } from './sync';
 import { GAME, matchId, readShifts, restartSingleplayer, hiddenRobotBlocker, hiddenRobots, pickedRobot, playHiddenRobot, readDriverDisplay, readFuel, readMode, readPhase, robotInfo } from './game';
 import { Operator, type OperatorWho } from './operator';
-import { BALLS, SPEEDS, TWEAKS, clearTweaks, matchModified, matchSpeed, setMatchSpeed, setTweak, tweakStatus, tweaksFor, type BallKey, type TweakKey } from './tweaks';
+import { BALLS, SPEEDS, TWEAKS, botSettings, setBotSettings, type BotSkill, clearTweaks, matchModified, matchSpeed, setMatchSpeed, setTweak, tweakStatus, tweaksFor, type BallKey, type TweakKey } from './tweaks';
 
 declare const __BUILD_VERSION__: string;
 
@@ -130,6 +130,15 @@ export function mountHud(runner: Runner, recorder: Recorder) {
         <label class="row" style="margin-top:8px;justify-content:flex-start" title="Every ball you shoot counts in your alliance's hub 1.5 s after it leaves the shooter, wherever it lands. These matches run on FRS's TypeScript engine instead of its compiled one, so physics can feel slightly different."><input type="checkbox" data-tweak-auto-score> Every shot scores (1.5 s after shooting)</label>
         <div class="row" style="margin-top:6px"><button class="b" data-tweak-reset>Reset to FRS</button></div>
         <div class="muted" data-tweak-msg style="margin-top:6px"></div>
+      </details>
+      <details data-bots data-rebuilt-only><summary>Bots <span class="tag" data-bots-tag hidden></span></summary>
+        <div class="muted" style="margin-top:6px">Computer-driven robots in your Singleplayer matches: partners on your alliance and opponents on the other. They run FRS's own auto for their robot, then collect balls and shoot when their hub is active. They don't climb or play defense.</div>
+        <div class="grid">
+          <label for="frs-bots-partners">Partners (0-2)</label><input id="frs-bots-partners" type="number" min="0" max="2" step="1" data-bots-partners>
+          <label for="frs-bots-opponents">Opponents (0-3)</label><input id="frs-bots-opponents" type="number" min="0" max="3" step="1" data-bots-opponents>
+          <label for="frs-bots-skill">Skill</label><select id="frs-bots-skill" data-bots-skill><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select>
+        </div>
+        <div class="muted" data-bots-msg style="margin-top:6px"></div>
       </details>
       <details data-speed data-rebuilt-only><summary>Match speed &amp; restart <span class="tag" data-speed-tag hidden></span></summary>
         <div class="muted" style="margin-top:6px">Run your Singleplayer matches faster or in slow motion. The whole match changes speed: robots, balls and the clock.</div>
@@ -735,6 +744,45 @@ export function mountHud(runner: Runner, recorder: Recorder) {
   });
   $('[data-op-test]').addEventListener('click', () => operator.test());
 
+  // bots (Rebuilt, Singleplayer)
+  const botsPartners = $<HTMLInputElement>('[data-bots-partners]');
+  const botsOpponents = $<HTMLInputElement>('[data-bots-opponents]');
+  const botsSkill = $<HTMLSelectElement>('[data-bots-skill]');
+  const botsMsg = $<HTMLDivElement>('[data-bots-msg]');
+  const botsTag = $<HTMLSpanElement>('[data-bots-tag]');
+  {
+    const b = botSettings();
+    botsPartners.value = String(b.partners);
+    botsOpponents.value = String(b.opponents);
+    botsSkill.value = b.skill;
+  }
+  const saveBots = () => {
+    setBotSettings({ partners: Number(botsPartners.value), opponents: Number(botsOpponents.value), skill: botsSkill.value as BotSkill });
+    const b = botSettings();
+    botsPartners.value = String(b.partners);
+    botsOpponents.value = String(b.opponents);
+    updateBots();
+  };
+  for (const el of [botsPartners, botsOpponents, botsSkill]) el.addEventListener('change', saveBots);
+  const updateBots = () => {
+    const b = botSettings();
+    const n = b.partners + b.opponents;
+    const mode = readMode();
+    const st = tweakStatus();
+    const on = n > 0 && st.applied.includes(' bots ');
+    botsTag.hidden = n === 0;
+    botsTag.textContent = `${b.partners + 1} vs ${b.opponents}`;
+    botsTag.className = 'tag' + (on && mode.kind === 'singleplayer' ? ' on' : '');
+    botsMsg.textContent =
+      n === 0
+        ? 'No bots.'
+        : mode.kind !== 'singleplayer'
+          ? 'Not in this match: bots only join Singleplayer matches.'
+          : on
+            ? 'Bots are in this match. Changes apply when the match (re)starts: press R. Bot matches are not posted to FRS\'s leaderboard.'
+            : 'Bots join your next Singleplayer match (or press R to restart this one). Bot matches are not posted to FRS\'s leaderboard.';
+  };
+
   // match speed (Rebuilt, Singleplayer)
   const speedPick = $<HTMLSelectElement>('[data-speed-pick]');
   const speedMsg = $<HTMLDivElement>('[data-speed-msg]');
@@ -836,6 +884,7 @@ export function mountHud(runner: Runner, recorder: Recorder) {
       }
       try {
         if (hasRoster) updateSpeed();
+        if (hasRoster) updateBots();
       } catch {
         /* ignore */
       }

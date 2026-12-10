@@ -530,7 +530,8 @@ function defendDrive(b, r, v, t, sk, inputs) {
     b.last = { t, fx, fy };
   }
   if (t < b.backUntil) return stick(out, b, b.back[0], b.back[1], 0);
-  const faceYou = (x, y) => { const [fxx, fyy] = toA(b, px, py); const [mx, my] = toA(b, x, y); return Math.atan2(fyy - my, fxx - mx); };
+  // ETR 22's blocker flap rises at the robot's back (seen in FRS), so it backs up to you
+  const faceYou = (x, y) => { const [fxx, fyy] = toA(b, px, py); const [mx, my] = toA(b, x, y); return Math.atan2(fyy - my, fxx - mx) + Math.PI; };
   const inZone = px < BUMP_X[0] - 0.2;
   let gx, gy;
   if (!inZone) {
@@ -541,7 +542,7 @@ function defendDrive(b, r, v, t, sk, inputs) {
     if (gy > hubLo - 0.45 && gy < hubHi + 0.45) gy = gy < HUB_Y ? hubLo - 0.45 : hubHi + 0.45;
     b.guarding = false;
   } else {
-    // guard: between you and your hub, right in front of you
+    // guard: between you and your hub, right in front of you, blocker side toward you
     const dx = HUB_X - px, dy = HUB_Y - py, d = Math.hypot(dx, dy) || 1;
     const gap = Math.min(1.05, d * 0.6);
     gx = px + (dx / d) * gap;

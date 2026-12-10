@@ -136,6 +136,7 @@ export function mountHud(runner: Runner, recorder: Recorder) {
         <div class="grid">
           <label for="frs-bots-partners">Partners (0-2)</label><input id="frs-bots-partners" type="number" min="0" max="2" step="1" data-bots-partners>
           <label for="frs-bots-opponents">Opponents (0-3)</label><input id="frs-bots-opponents" type="number" min="0" max="3" step="1" data-bots-opponents>
+          <label for="frs-bots-defender" title="MadTown's robot (1323) on the other alliance. It waits in your alliance zone, blocks the bumps and trenches when you try to drive in, and raises its shot blocker in front of you when you shoot. It reacts about as fast as a person (Skill sets how fast).">Defender (MadTown 1323)</label><input id="frs-bots-defender" type="checkbox" data-bots-defender style="justify-self:start">
           <label for="frs-bots-skill">Skill</label><select id="frs-bots-skill" data-bots-skill><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select>
         </div>
         <div class="muted" data-bots-msg style="margin-top:6px"></div>
@@ -748,6 +749,7 @@ export function mountHud(runner: Runner, recorder: Recorder) {
   const botsPartners = $<HTMLInputElement>('[data-bots-partners]');
   const botsOpponents = $<HTMLInputElement>('[data-bots-opponents]');
   const botsSkill = $<HTMLSelectElement>('[data-bots-skill]');
+  const botsDefender = $<HTMLInputElement>('[data-bots-defender]');
   const botsMsg = $<HTMLDivElement>('[data-bots-msg]');
   const botsTag = $<HTMLSpanElement>('[data-bots-tag]');
   {
@@ -755,23 +757,24 @@ export function mountHud(runner: Runner, recorder: Recorder) {
     botsPartners.value = String(b.partners);
     botsOpponents.value = String(b.opponents);
     botsSkill.value = b.skill;
+    botsDefender.checked = b.defender;
   }
   const saveBots = () => {
-    setBotSettings({ partners: Number(botsPartners.value), opponents: Number(botsOpponents.value), skill: botsSkill.value as BotSkill });
+    setBotSettings({ partners: Number(botsPartners.value), opponents: Number(botsOpponents.value), skill: botsSkill.value as BotSkill, defender: botsDefender.checked });
     const b = botSettings();
     botsPartners.value = String(b.partners);
     botsOpponents.value = String(b.opponents);
     updateBots();
   };
-  for (const el of [botsPartners, botsOpponents, botsSkill]) el.addEventListener('change', saveBots);
+  for (const el of [botsPartners, botsOpponents, botsSkill, botsDefender]) el.addEventListener('change', saveBots);
   const updateBots = () => {
     const b = botSettings();
-    const n = b.partners + b.opponents;
+    const n = b.partners + b.opponents + (b.defender ? 1 : 0);
     const mode = readMode();
     const st = tweakStatus();
     const on = n > 0 && st.applied.includes(' bots ');
     botsTag.hidden = n === 0;
-    botsTag.textContent = `${b.partners + 1} vs ${b.opponents}`;
+    botsTag.textContent = `${b.partners + 1} vs ${b.opponents + (b.defender ? 1 : 0)}`;
     botsTag.className = 'tag' + (on && mode.kind === 'singleplayer' ? ' on' : '');
     botsMsg.textContent =
       n === 0

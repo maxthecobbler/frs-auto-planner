@@ -117,10 +117,12 @@ export interface BotSettings {
   /** robots on the other alliance (0-3) */
   opponents: number;
   skill: BotSkill;
+  /** a MadTown (1323) defender on the other alliance that guards your zone */
+  defender: boolean;
 }
 const BOTS_KEY = 'frsAuto:bots';
 let botSetting: BotSettings = (() => {
-  const d: BotSettings = { partners: 0, opponents: 0, skill: 'normal' };
+  const d: BotSettings = { partners: 0, opponents: 0, skill: 'normal', defender: false };
   try {
     const v = JSON.parse(localStorage.getItem(BOTS_KEY) || 'null');
     return v && typeof v === 'object' ? { ...d, ...v } : d;
@@ -132,16 +134,18 @@ export const botSettings = (): BotSettings => ({ ...botSetting });
 export function setBotSettings(patch: Partial<BotSettings>) {
   botSetting = { ...botSetting, ...patch };
   botSetting.partners = Math.max(0, Math.min(2, Math.round(botSetting.partners) || 0));
-  botSetting.opponents = Math.max(0, Math.min(3, Math.round(botSetting.opponents) || 0));
+  botSetting.defender = !!botSetting.defender;
+  // three robots per alliance: the defender takes one of the opponents' places
+  botSetting.opponents = Math.max(0, Math.min(botSetting.defender ? 2 : 3, Math.round(botSetting.opponents) || 0));
   try {
     localStorage.setItem(BOTS_KEY, JSON.stringify(botSetting));
   } catch {
     /* storage blocked */
   }
 }
-const botsWanted = () => botSetting.partners > 0 || botSetting.opponents > 0;
+const botsWanted = () => botSetting.partners > 0 || botSetting.opponents > 0 || botSetting.defender;
 /** The bots FRS's match should get right now: yours in Singleplayer, none anywhere else. */
-const currentBots = (): BotSettings => (readMode().kind === 'singleplayer' ? botSetting : { partners: 0, opponents: 0, skill: botSetting.skill });
+const currentBots = (): BotSettings => (readMode().kind === 'singleplayer' ? botSetting : { partners: 0, opponents: 0, skill: botSetting.skill, defender: false });
 
 const hasAny = () => Object.keys(all).length > 0 || speedSetting !== 1 || botsWanted();
 
@@ -413,14 +417,16 @@ function patchHub(hub, mine) {
 // are added to Singleplayer's list when the match is created and get their controls each step.
 // In AUTO they run FRS's own auto for their robot (no controls = FRS's auto keeps driving).
 // Field numbers are FRS's (metres, blue-origin "field" coordinates fx/fy).
-let botCfg = { partners: 0, opponents: 0, skill: 'normal' };
-const botsOn = () => botCfg.partners > 0 || botCfg.opponents > 0;
+let botCfg = { partners: 0, opponents: 0, skill: 'normal', defender: false };
+const botsOn = () => botCfg.partners > 0 || botCfg.opponents > 0 || botCfg.defender;
 const FIELD_L = 16.540988, FIELD_W = 8.069326, HUB_X = 4.028694, HUB_Y = 4.034663, START_LINE = 3.977894;
 const BUMP_X = [4.0617, 5.1895]; // a bump's extent from the alliance wall
 const LANES = [2.5105, 5.5585]; // the middle of each bump (robots cross the bumps here)
 const SHOOT_X = BUMP_X[0] - 1.1; // FRS's own autos shoot from here (in front of the hub's bumps)
 const TELEOP = new Set(['transition', 'shift1', 'shift2', 'shift3', 'shift4', 'endgame']);
-const SKILL = { easy: { speed: 0.55, full: 0.6 }, normal: { speed: 0.8, full: 0.8 }, hard: { speed: 1, full: 0.9 } };
+// reaction: how old (s) the defender's picture of you is, like a human driver's reaction time
+const SKILL = { easy: { speed: 0.55, full: 0.6, reaction: 0.4 }, normal: { speed: 0.8, full: 0.8, reaction: 0.28 }, hard: { speed: 1, full: 0.9, reaction: 0.2 } };
+const DEFENDER_TEAM = 1323; // MadTown Robotics' ETR 22: it has a shot blocker (FRS's "block" control)
 let bots = []; // per bot: { id, alliance, team, ...state }
 const wrapA = (a) => { a %= 2 * Math.PI; if (a > Math.PI) a -= 2 * Math.PI; if (a <= -Math.PI) a += 2 * Math.PI; return a; };
 function menuTeams() {
@@ -455,7 +461,19 @@ function addBots(o) {
     id++;
   };
   for (let i = 0; i < Math.min(2, botCfg.partners); i++) add(myAl, homeSpots[i]);
-  for (let i = 0; i < Math.min(3, botCfg.opponents); i++) add(other, SPOTS[[1, 2, 0][i]]);
+  const defend = botCfg.defender;
+  for (let i = 0; i < Math.min(defend ? 2 : 3, botCfg.opponents); i++) add(other, SPOTS[[1, 2, 0][i]]);
+  if (defend) {
+    const all = (roster() || []).concat(menuTeams());
+    const team = all.find((t) => t && t.number === DEFENDER_TEAM);
+    if (!team) dbg.error = 'bots: MadTown (1323) is not in the roster';
+    else {
+      // it starts on its own starting line like any robot, then drives over to your zone
+      o.robots.push({ id, team, alliance: other, start: place(other, 4.03 + 1.6), preload: 0, local: false });
+      bots.push({ id, alliance: other, frame: myAl, team, role: 'defend', mode: 'defend', since: 0, last: null, backUntil: 0, back: [0, 0], tgt: -1, lane: 1, seen: [], block: false });
+      id++;
+    }
+  }
   dbg.bots = bots.length;
 }
 /** Wrap a new match's step(controls) so the bots drive. */
@@ -479,11 +497,74 @@ function botInputs(sim, list, inputs) {
   for (const b of list) {
     const r = v.robots.find((x) => x && x.id === b.id);
     if (!r || !r.pos || !r.quat) { inputs.delete(b.id); continue; }
-    inputs.set(b.id, botDrive(b, r, v, fuel, t, sk));
+    inputs.set(b.id, b.role === 'defend' ? defendDrive(b, r, v, t, sk, inputs) : botDrive(b, r, v, fuel, t, sk));
   }
 }
+/**
+ * The defender: sits in YOUR alliance zone. While you're outside it, it shadows you along the
+ * bumps and trenches so you can't drive in; once you're in, it parks between you and your hub,
+ * facing you, and raises its shot blocker while you shoot. It reacts to where you were
+ * \`reaction\` seconds ago, like a human driver.
+ */
+function defendDrive(b, r, v, t, sk, inputs) {
+  const out = { x: 0, y: 0, turn: 0, intake: false, score: false, outtake: false, block: false, fieldRelative: true };
+  const me = v.robots.find((x) => x && x.local) || v.robots.find((x) => x && x.id === 0);
+  const fx = r.pos[0] + FIELD_L / 2, fy = FIELD_W / 2 - r.pos[2];
+  const q = r.quat;
+  const heading = Math.atan2(-(2 * (q[0] * q[2] - q[3] * q[1])), 1 - 2 * (q[1] * q[1] + q[2] * q[2]));
+  const [ax, ay] = toA(b, fx, fy);
+  if (!me || !me.pos) return out;
+  // what you're doing now goes into its memory; it acts on what it saw a reaction time ago
+  const mine = inputs.get(me.id);
+  const shooting = !!(mine && mine.score) || me.state === 'scoring';
+  b.seen.push({ t, x: me.pos[0] + FIELD_L / 2, y: FIELD_W / 2 - me.pos[2], shooting });
+  while (b.seen.length > 2 && b.seen[1].t <= t - sk.reaction) b.seen.shift();
+  const s0 = b.seen[0];
+  const [px, py] = toA(b, s0.x, s0.y);
+  // stuck on something (another robot, a bump edge): back off briefly
+  if (!b.last || t - b.last.t > 1.5) {
+    if (b.last && b.moving && Math.hypot(fx - b.last.fx, fy - b.last.fy) < 0.15 && !b.guarding) {
+      b.backUntil = t + 0.6;
+      b.back = [Math.cos(heading + Math.PI) * 0.6, Math.sin(heading + Math.PI) * 0.6];
+    }
+    b.last = { t, fx, fy };
+  }
+  if (t < b.backUntil) return stick(out, b, b.back[0], b.back[1], 0);
+  const faceYou = (x, y) => { const [fxx, fyy] = toA(b, px, py); const [mx, my] = toA(b, x, y); return Math.atan2(fyy - my, fxx - mx); };
+  const inZone = px < BUMP_X[0] - 0.2;
+  let gx, gy;
+  if (!inZone) {
+    // goalkeeper: on your side of the bump/trench line, level with you (the hub itself is a wall)
+    gx = BUMP_X[0] - 0.55;
+    gy = Math.max(0.5, Math.min(FIELD_W - 0.5, py));
+    const hubLo = HUB_Y - 0.6, hubHi = HUB_Y + 0.6;
+    if (gy > hubLo - 0.45 && gy < hubHi + 0.45) gy = gy < HUB_Y ? hubLo - 0.45 : hubHi + 0.45;
+    b.guarding = false;
+  } else {
+    // guard: between you and your hub, right in front of you
+    const dx = HUB_X - px, dy = HUB_Y - py, d = Math.hypot(dx, dy) || 1;
+    const gap = Math.min(1.05, d * 0.6);
+    gx = px + (dx / d) * gap;
+    gy = py + (dy / d) * gap;
+    b.guarding = true;
+  }
+  // blocker up while you shoot (as seen a reaction time ago), down again once you stop
+  b.block = inZone && s0.shooting;
+  if (ax > BUMP_X[0] - 0.15) {
+    // still on its way over to your zone (goTo takes it over the bumps)
+    const res = goTo(out, b, ax, ay, heading, gx, gy, Math.max(sk.speed, 0.85), false);
+    res.block = false;
+    return res;
+  }
+  const res = goTo(out, b, ax, ay, heading, gx, gy, Math.max(sk.speed, 0.85), false, faceYou(ax, ay));
+  res.block = b.block;
+  return res;
+}
 /** Alliance coordinates: x from our own alliance wall, y mirrored with it. */
-function toA(b, fx, fy) { return b.alliance === 'blue' ? [fx, fy] : [FIELD_L - fx, FIELD_W - fy]; }
+// A bot works in "alliance coordinates" of its frame (its own alliance, or for the defender yours);
+// its controls are always from its own driver's view.
+const frameOf = (b) => b.frame || b.alliance;
+function toA(b, fx, fy) { return frameOf(b) === 'blue' ? [fx, fy] : [FIELD_L - fx, FIELD_W - fy]; }
 function botDrive(b, r, v, fuel, t, sk) {
   const out = { x: 0, y: 0, turn: 0, intake: false, score: false, outtake: false, fieldRelative: true };
   const fx = r.pos[0] + FIELD_L / 2, fy = FIELD_W / 2 - r.pos[2];
@@ -554,12 +635,22 @@ function botDrive(b, r, v, fuel, t, sk) {
   return goTo(out, b, ax, ay, heading, tx, ty, sk.speed, true);
 }
 /** Drive toward (tx, ty) in alliance coordinates, crossing between zones over a bump's middle. */
-function goTo(out, b, ax, ay, heading, tx, ty, speed, intake) {
+function goTo(out, b, ax, ay, heading, tx, ty, speed, intake, face) {
   const home = (x) => x < BUMP_X[0] - 0.15, neutral = (x) => x > BUMP_X[1] + 0.15;
+  const far = (x) => x > FIELD_L - BUMP_X[0] + 0.15; // the other alliance's zone
   const inHome = home(ax), tHome = home(tx);
   const lane = LANES[b.lane];
   let gx = tx, gy = ty, slow = 1;
-  if (!inHome && !neutral(ax)) {
+  if (far(ax) !== far(tx) || (!far(ax) && ax > FIELD_L - BUMP_X[1] - 0.15)) {
+    // leaving (or entering) the other alliance's zone: over the far bumps the same way
+    const fy = FIELD_W - lane;
+    if (ax > FIELD_L - BUMP_X[1] - 0.15 && !far(ax)) { gx = far(tx) ? FIELD_L - BUMP_X[0] + 0.8 : FIELD_L - BUMP_X[1] - 0.8; gy = fy; slow = 0.7; }
+    else {
+      const edge = far(ax) ? FIELD_L - BUMP_X[0] + 0.6 : FIELD_L - BUMP_X[1] - 0.6;
+      if (Math.abs(ay - fy) > 0.3 || Math.abs(ax - edge) > 0.5) { gx = edge; gy = fy; }
+      else { gx = far(ax) ? FIELD_L - BUMP_X[1] - 0.8 : FIELD_L - BUMP_X[0] + 0.8; gy = fy; slow = 0.7; }
+    }
+  } else if (!inHome && !neutral(ax)) {
     // on a bump: keep going straight over it
     gx = tHome ? BUMP_X[0] - 0.8 : BUMP_X[1] + 0.8; gy = lane; slow = 0.7;
   } else if (inHome !== tHome) {
@@ -574,11 +665,11 @@ function goTo(out, b, ax, ay, heading, tx, ty, speed, intake) {
   out.intake = intake;
   const k = speed * slow * Math.min(1, 0.25 + d) / d;
   // alliance coords -> field coords: the same for blue, flipped for red
-  const s = b.alliance === 'blue' ? 1 : -1;
-  // like FRS's own autos: the robot drives with its intake leading
+  const s = frameOf(b) === 'blue' ? 1 : -1;
+  // like FRS's own autos: the robot drives with its intake leading (unless told where to face)
   const lead = b.team.intake && b.team.intake.sides ? Math.PI / 2 : Math.PI;
-  const travel = Math.atan2(dy * s, dx * s);
-  return stick(out, b, dx * k * s, dy * k * s, Math.max(-1, Math.min(1, 1.5 * wrapA(travel + lead - heading))));
+  const want = typeof face === 'number' ? face : Math.atan2(dy * s, dx * s) + lead;
+  return stick(out, b, dx * k * s, dy * k * s, Math.max(-1, Math.min(1, 1.5 * wrapA(want - heading))));
 }
 /** Field-direction velocity (fraction of top speed) -> FRS's controls (driver's view, flipped for red). */
 function stick(out, b, vfx, vfy, turn) {
@@ -683,7 +774,7 @@ function apply() {
   ts = autoScore || fieldBalls > WASM_MAX_FUEL || moveAim > 0;
   const balls = fieldBalls > 0 || preloadBalls >= 0;
   const hooked = ts ? hookMatches() : balls || botsOn() ? hookWasm() : false;
-  if (botsOn()) done.push(team + ' bots ' + botCfg.partners + '+' + botCfg.opponents + (hooked ? '' : ' (not available)'));
+  if (botsOn()) done.push(team + ' bots ' + botCfg.partners + '+' + botCfg.opponents + (botCfg.defender ? '+defender' : '') + (hooked ? '' : ' (not available)'));
   const how = !hooked ? ' (not available)' : ts ? ' (TypeScript engine)' : '';
   if (autoScore) done.push(team + ' every shot scores' + how);
   if (moveAim > 0) done.push(team + ' moveAim ' + Math.round(moveAim * 100) + '%' + how);
@@ -745,7 +836,7 @@ self.addEventListener('message', (e) => {
   const d = e.data;
   if (!d || typeof d !== 'object') return;
   if (d.t === 'frsAutoPatch') { patch = d.patch || {}; e.stopImmediatePropagation(); return; }
-  if (d.t === 'frsAutoBots') { const c = d.bots || {}; botCfg = { partners: Math.max(0, Math.min(2, c.partners | 0)), opponents: Math.max(0, Math.min(3, c.opponents | 0)), skill: SKILL[c.skill] ? c.skill : 'normal' }; e.stopImmediatePropagation(); return; }
+  if (d.t === 'frsAutoBots') { const c = d.bots || {}; botCfg = { partners: Math.max(0, Math.min(2, c.partners | 0)), opponents: Math.max(0, Math.min(3, c.opponents | 0)), skill: SKILL[c.skill] ? c.skill : 'normal', defender: !!c.defender }; e.stopImmediatePropagation(); return; }
   if (d.t === 'frsAutoSpeed') { setSpeed(d.speed); checkModified(); e.stopImmediatePropagation(); return; }
   if (d.t === 'input' && speed !== 1 && typeof d.at === 'number') d.at = toVirt(d.at);
   if (d.t === 'frsAutoDebug') { self.postMessage({ t: 'frsAutoDebugReply', d: { ...dbg, autoScore, fieldBalls, preloadBalls, ts, alliance, matchHooked, wasmHooked } }); e.stopImmediatePropagation(); return; }
@@ -761,7 +852,7 @@ self.addEventListener('message', (e) => {
     return;
   }
   // online and replay matches always run on FRS's own numbers
-  if (d.t === 'predict' || d.t === 'rollback' || d.t === 'warmOnline') { patch = {}; botCfg = { partners: 0, opponents: 0, skill: 'normal' }; apply(); setSpeed(1); }
+  if (d.t === 'predict' || d.t === 'rollback' || d.t === 'warmOnline') { patch = {}; botCfg = { partners: 0, opponents: 0, skill: 'normal', defender: false }; apply(); setSpeed(1); }
 });
 // FRS's worker bootstrap (turbopack-worker-*.js), with absolute URLs.
 const cfg = JSON.parse(${JSON.stringify(params)});

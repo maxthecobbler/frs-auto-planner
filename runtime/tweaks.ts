@@ -633,6 +633,17 @@ function pickBall(b, ax, ay, balls, areas, t) {
   b.tgt = pick ? pick[0] : -1;
   return pick;
 }
+/** The closest ball in \`areas\` (used while shooting on the move: no detours to busier areas). */
+function nearestBall(b, ax, ay, balls, areas) {
+  let pick = null, bestD = 1e9;
+  for (const ball of balls) {
+    if (!areas.includes(ball[3])) continue;
+    const d = Math.hypot(ball[1] - ax, ball[2] - ay) - (ball[0] === b.tgt ? 0.3 : 0);
+    if (d < bestD) { bestD = d; pick = ball; }
+  }
+  b.tgt = pick ? pick[0] : -1;
+  return pick;
+}
 /** How many balls the robot holds: FRS's count if it has one, else balls held near the robot. */
 function heldBy(b, r, fuel) {
   let held = typeof r.hopperFuel === 'number' && r.hopperFuel > 0 ? r.hopperFuel : 0;
@@ -676,10 +687,11 @@ function botDrive(b, r, v, fuel, t, sk) {
   if (offShift && b.alliance !== playerAlliance) {
     if (turret) {
       // shoot (= pass, out here) on the move while sweeping up neutral-zone balls, at 75%
+      // (empty: stop shooting and sweep at full speed, still going for the closest balls)
       setMode('pass');
-      const ball = pickBall(b, ax, ay, balls, [1, 2], t);
+      const ball = nearestBall(b, ax, ay, balls, [1, 2]);
       out.score = held > 0 && area !== 0;
-      if (ball) return goTo(out, b, ax, ay, heading, ball[1], ball[2], PASS_MOVE, true);
+      if (ball) return goTo(out, b, ax, ay, heading, ball[1], ball[2], held > 0 ? PASS_MOVE : sk.speed, true);
       if (area === 0 || area === 3) return goTo(out, b, ax, ay, heading, BUMP_X[1] + 1.2, LANES[b.lane], sk.speed, false);
       b.moving = false;
       return out;
@@ -712,8 +724,8 @@ function botDrive(b, r, v, fuel, t, sk) {
   if (turret) {
     // into our zone at full speed, then shoot on the move at 20% while picking up our zone's balls
     if (area !== 0) return goTo(out, b, ax, ay, heading, SHOOT_X, LANES[b.lane], sk.speed, false);
-    const ball = pickBall(b, ax, ay, balls, [0], t);
-    if (held === 0 && !ball && t - b.since > 1.5) { setMode('collect'); return out; }
+    const ball = nearestBall(b, ax, ay, balls, [0]);
+    if (held === 0 && !ball) { setMode('collect'); return out; }
     if (!counts) {
       // our hub is off: top up from our zone, or go get more
       if (full) { b.moving = false; return out; }
@@ -721,18 +733,19 @@ function botDrive(b, r, v, fuel, t, sk) {
       setMode('collect');
       return out;
     }
+    // shooting on the move toward the closest ball in our zone; empty: stop shooting, full speed
     out.score = held > 0;
-    if (ball) return goTo(out, b, ax, ay, heading, ball[1], ball[2], SHOOT_MOVE, true);
+    if (ball) return goTo(out, b, ax, ay, heading, ball[1], ball[2], held > 0 ? SHOOT_MOVE : sk.speed, true);
     b.moving = false;
     return out;
   }
   // dumper: shoot standing at FRS's spot in front of the hub
-  if (held === 0 && t - b.since > 1.5) { setMode('collect'); return out; }
+  if (held === 0) { setMode('collect'); return out; }
   const spot = [SHOOT_X, LANES[b.lane]];
   if (Math.hypot(spot[0] - ax, spot[1] - ay) > 0.3) return goTo(out, b, ax, ay, heading, spot[0], spot[1], sk.speed, false);
   b.moving = false;
   // FRS's driver assist turns the robot to aim while it shoots
-  out.score = counts;
+  out.score = counts && held > 0;
   // our hub is off: top up meanwhile (unless there was nothing left to pick up a moment ago)
   if (!counts && !full && t - b.since > 3 && t > (b.emptyUntil || 0)) {
     if (!balls.length) b.emptyUntil = t + 5;

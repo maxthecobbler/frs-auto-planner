@@ -499,12 +499,67 @@ function botInputs(sim, list, inputs) {
   const t = typeof v.elapsed === 'number' ? v.elapsed : 0;
   const sk = SKILL[botCfg.skill] || SKILL.normal;
   const fuel = v.fuel;
+  countShots(sim, v, list, t);
   for (const b of list) {
     const r = v.robots.find((x) => x && x.id === b.id);
     if (!r || !r.pos || !r.quat) { inputs.delete(b.id); continue; }
     inputs.set(b.id, b.role === 'defend' ? defendDrive(b, r, v, t, sk, inputs) : botDrive(b, r, v, fuel, t, sk));
   }
 }
+/**
+ * Shots, the way a driver sees them: a ball leaving a robot (FRS's "in a robot" -> "in the air")
+ * within 1.5 m of a bot counts as that bot's shot.
+ */
+function countShots(sim, v, list, t) {
+  const f = v.fuel;
+  if (!f || !f.where || !f.pos) return;
+  const prev = sim.__frsWhere;
+  if (prev && prev.length === f.count) {
+    for (let i = 0; i < f.count; i++) {
+      if (prev[i] !== 2 || f.where[i] !== 1) continue;
+      let who = null, best = 1.5;
+      for (const b of list) {
+        const r = v.robots.find((x) => x && x.id === b.id);
+        if (!r || !r.pos) continue;
+        const d = Math.hypot(f.pos[3 * i] - r.pos[0], f.pos[3 * i + 2] - r.pos[2]);
+        if (d < best) { best = d; who = b; }
+      }
+      if (who) (who.shots || (who.shots = [])).push(t);
+    }
+  }
+  if (!prev || prev.length !== f.count) sim.__frsWhere = new Uint8Array(f.count);
+  sim.__frsWhere.set(f.where.subarray ? f.where.subarray(0, f.count) : f.where);
+}
+/**
+ * Whether a bot keeps its shoot button down. Like a driver watching the balls come out, it keeps
+ * the balls per second (over the last second) of this volley; once that has dropped below 35% of
+ * the volley's best for half a second (or nothing came out at all for 2.5 s), it takes the robot
+ * as empty and lets go (for 3 s, or until it picks up more).
+ */
+const DRY_SHARE = 0.35;
+function fire(b, want, t) {
+  if (!want || t < (b.dryUntil || 0)) { b.burst = null; return false; }
+  const shots = b.shots || (b.shots = []);
+  while (shots.length && shots[0] < t - 1) shots.shift();
+  const bps = shots.length;
+  const B = b.burst || (b.burst = { start: t, peak: 0, lowSince: -1 });
+  if (t - B.start >= 1) B.peak = Math.max(B.peak, bps);
+  // nothing at all came out in 2.5 s (time to spin up and aim): empty too
+  const nothing = B.peak === 0 && bps === 0 && t - B.start >= 2.5;
+  if (nothing || (B.peak >= 2 && bps < B.peak * DRY_SHARE)) {
+    if (nothing) B.lowSince = t - 0.5;
+    if (B.lowSince < 0) B.lowSince = t;
+    if (t - B.lowSince >= 0.5) {
+      b.dryUntil = t + 3;
+      b.dryHeld = b.lastHeld ?? 0;
+      b.burst = null;
+      return false;
+    }
+  } else B.lowSince = -1;
+  return true;
+}
+/** Empty, as far as the bot can tell: its hopper count, or its shots dried up (and nothing new came in). */
+const seemsEmpty = (b, held, t) => held === 0 || (t < (b.dryUntil || 0) && held <= (b.dryHeld ?? 0));
 /**
  * The defender: sits in YOUR alliance zone. While you're outside it, it shadows you along the
  * bumps and trenches so you can't drive in; once you're in, it parks between you and your hub,
@@ -545,10 +600,11 @@ function defendDrive(b, r, v, t, sk, inputs) {
   if (!inZone && zoneBalls.length && (t < (b.passSeenUntil || 0) || zoneBalls.length >= 6) && px > BUMP_X[1] + 1 && ax < BUMP_X[0] - 0.15) {
     b.guarding = false;
     const held = heldBy(b, r, v.fuel);
+    b.lastHeld = held;
     let pick = zoneBalls[0], bestD = 1e9;
     for (const z of zoneBalls) { const d = Math.hypot(z[1] - ax, z[2] - ay); if (d < bestD) { bestD = d; pick = z; } }
     const res = goTo(out, b, ax, ay, heading, pick[1], pick[2], 1, true);
-    res.score = held > 0; // out of its own zone, FRS's driver assist passes toward it
+    res.score = fire(b, !seemsEmpty(b, held, t), t); // out of its own zone, FRS's driver assist passes toward it
     res.block = false;
     return res;
   }
@@ -661,8 +717,10 @@ function botDrive(b, r, v, fuel, t, sk) {
   const heading = Math.atan2(-(2 * (q[0] * q[2] - q[3] * q[1])), 1 - 2 * (q[1] * q[1] + q[2] * q[2]));
   const [ax, ay] = toA(b, fx, fy);
   const held = heldBy(b, r, fuel);
+  b.lastHeld = held;
+  const empty = seemsEmpty(b, held, t);
   const cap = typeof r.hopperCapacity === 'number' && r.hopperCapacity > 0 ? r.hopperCapacity : (b.team.hopper && b.team.hopper.capacity) || 30;
-  const full = held >= cap * sk.full;
+  const full = held >= cap * sk.full && !empty;
   const hub = v.hubs && v.hubs[b.alliance];
   const active = hub ? !!hub.active : true;
   const offShift = /^shift/.test(v.phase) && !active;
@@ -690,31 +748,41 @@ function botDrive(b, r, v, fuel, t, sk) {
       // (empty: stop shooting and sweep at full speed, still going for the closest balls)
       setMode('pass');
       const ball = nearestBall(b, ax, ay, balls, [1, 2]);
-      out.score = held > 0 && area !== 0;
-      if (ball) return goTo(out, b, ax, ay, heading, ball[1], ball[2], held > 0 ? PASS_MOVE : sk.speed, true);
+      out.score = fire(b, !empty && area !== 0, t);
+      if (ball) return goTo(out, b, ax, ay, heading, ball[1], ball[2], out.score ? PASS_MOVE : sk.speed, true);
       if (area === 0 || area === 3) return goTo(out, b, ax, ay, heading, BUMP_X[1] + 1.2, LANES[b.lane], sk.speed, false);
       b.moving = false;
       return out;
     }
     // dumper: fill up in the neutral zone, then pass from where it stands until it's empty
-    if (b.mode === 'pass' && held > 0 && (area === 1 || area === 2)) { b.moving = false; out.score = true; return out; }
+    if (b.mode === 'pass' && !empty && (area === 1 || area === 2)) {
+      b.moving = false;
+      out.score = fire(b, true, t);
+      if (out.score) return out;
+    }
     if (b.mode === 'pass') setMode('fill');
     const ball = pickBall(b, ax, ay, balls, [1, 2], t);
-    if ((full || (held > 0 && !ball)) && (area === 1 || area === 2)) { setMode('pass'); b.moving = false; out.score = true; return out; }
+    if ((full || (!empty && !ball)) && (area === 1 || area === 2)) {
+      setMode('pass');
+      b.moving = false;
+      out.score = fire(b, true, t);
+      if (out.score) return out;
+      setMode('fill');
+    }
     setMode('fill');
     if (ball) return goTo(out, b, ax, ay, heading, ball[1], ball[2], sk.speed, true);
     b.moving = false;
     return out;
   }
-  if (b.mode === 'pass' || b.mode === 'fill') setMode(held > 0 ? 'score' : 'collect');
+  if (b.mode === 'pass' || b.mode === 'fill') setMode(empty ? 'collect' : 'score');
 
   // ---- collect: go for the busiest part of the field
   if (b.mode === 'collect') {
-    if (full || (active && held >= 5 && t - b.since > 10)) setMode('score');
+    if (full || (active && held >= 5 && !empty && t - b.since > 10)) setMode('score');
     else {
       const ball = pickBall(b, ax, ay, balls, [0, 1, 2, 3], t);
       if (ball) return goTo(out, b, ax, ay, heading, ball[1], ball[2], sk.speed, true);
-      if (held > 0) setMode('score');
+      if (!empty) setMode('score');
       else { b.moving = false; return goTo(out, b, ax, ay, heading, BUMP_X[1] + 1, LANES[b.lane], sk.speed * 0.5, false); }
     }
   }
@@ -725,7 +793,7 @@ function botDrive(b, r, v, fuel, t, sk) {
     // into our zone at full speed, then shoot on the move at 20% while picking up our zone's balls
     if (area !== 0) return goTo(out, b, ax, ay, heading, SHOOT_X, LANES[b.lane], sk.speed, false);
     const ball = nearestBall(b, ax, ay, balls, [0]);
-    if (held === 0 && !ball) { setMode('collect'); return out; }
+    if (empty && !ball) { setMode('collect'); return out; }
     if (!counts) {
       // our hub is off: top up from our zone, or go get more
       if (full) { b.moving = false; return out; }
@@ -734,18 +802,19 @@ function botDrive(b, r, v, fuel, t, sk) {
       return out;
     }
     // shooting on the move toward the closest ball in our zone; empty: stop shooting, full speed
-    out.score = held > 0;
-    if (ball) return goTo(out, b, ax, ay, heading, ball[1], ball[2], held > 0 ? SHOOT_MOVE : sk.speed, true);
+    out.score = fire(b, !empty, t);
+    if (ball) return goTo(out, b, ax, ay, heading, ball[1], ball[2], out.score ? SHOOT_MOVE : sk.speed, true);
     b.moving = false;
     return out;
   }
   // dumper: shoot standing at FRS's spot in front of the hub
-  if (held === 0) { setMode('collect'); return out; }
+  if (empty) { setMode('collect'); return out; }
   const spot = [SHOOT_X, LANES[b.lane]];
   if (Math.hypot(spot[0] - ax, spot[1] - ay) > 0.3) return goTo(out, b, ax, ay, heading, spot[0], spot[1], sk.speed, false);
   b.moving = false;
   // FRS's driver assist turns the robot to aim while it shoots
-  out.score = counts && held > 0;
+  out.score = fire(b, counts, t);
+  if (counts && !out.score) { setMode('collect'); return out; } // its shots dried up: empty
   // our hub is off: top up meanwhile (unless there was nothing left to pick up a moment ago)
   if (!counts && !full && t - b.since > 3 && t > (b.emptyUntil || 0)) {
     if (!balls.length) b.emptyUntil = t + 5;

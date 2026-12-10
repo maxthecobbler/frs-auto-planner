@@ -132,11 +132,11 @@ export function mountHud(runner: Runner, recorder: Recorder) {
         <div class="muted" data-tweak-msg style="margin-top:6px"></div>
       </details>
       <details data-bots data-rebuilt-only><summary>Bots <span class="tag" data-bots-tag hidden></span></summary>
-        <div class="muted" style="margin-top:6px">Computer-driven robots in your Singleplayer matches: partners on your alliance and opponents on the other. They run FRS's own auto for their robot, then collect balls and shoot when their hub is active. They don't climb or play defense.</div>
+        <div class="muted" style="margin-top:6px">Computer-driven robots in your Singleplayer matches: partners on your alliance and opponents on the other. They run FRS's own auto for their robot, then go for whichever part of the field has the most balls (the closest, if it's close). Dumpers shoot standing in front of the hub; turrets shoot on the move at 20% speed while sweeping up balls in their zone. When their hub is off, opponents pass balls from the neutral zone into their zone. They don't climb.</div>
         <div class="grid">
           <label for="frs-bots-partners">Partners (0-2)</label><input id="frs-bots-partners" type="number" min="0" max="2" step="1" data-bots-partners>
           <label for="frs-bots-opponents">Opponents (0-3)</label><input id="frs-bots-opponents" type="number" min="0" max="3" step="1" data-bots-opponents>
-          <label for="frs-bots-defender" title="MadTown's robot (1323) on the other alliance. It waits in your alliance zone, blocks the bumps and trenches when you try to drive in, and raises its shot blocker in front of you when you shoot. It reacts about as fast as a person (Skill sets how fast).">Defender (MadTown 1323)</label><input id="frs-bots-defender" type="checkbox" data-bots-defender style="justify-self:start">
+          <label for="frs-bots-defender" title="MadTown's robot (1323) on the other alliance. It waits in your alliance zone, blocks the bumps and trenches when you try to drive in, raises its shot blocker in front of you when you shoot, and passes balls you pass into your zone back to its own. It reacts about as fast as a person (Skill sets how fast).">Defender (MadTown 1323)</label><input id="frs-bots-defender" type="checkbox" data-bots-defender style="justify-self:start">
           <label for="frs-bots-skill">Skill</label><select id="frs-bots-skill" data-bots-skill><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select>
         </div>
         <div class="muted" data-bots-msg style="margin-top:6px"></div>

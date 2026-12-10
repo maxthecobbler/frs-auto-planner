@@ -427,6 +427,7 @@ const TELEOP = new Set(['transition', 'shift1', 'shift2', 'shift3', 'shift4', 'e
 // reaction: how old (s) the defender's picture of you is, like a human driver's reaction time
 const SKILL = { easy: { speed: 0.55, full: 0.6, reaction: 0.4 }, normal: { speed: 0.8, full: 0.8, reaction: 0.28 }, hard: { speed: 1, full: 0.9, reaction: 0.2 } };
 const DEFENDER_TEAM = 1323; // MadTown Robotics' ETR 22: it has a shot blocker (FRS's "block" control)
+let playerAlliance = 'blue';
 let bots = []; // per bot: { id, alliance, team, ...state }
 const wrapA = (a) => { a %= 2 * Math.PI; if (a > Math.PI) a -= 2 * Math.PI; if (a <= -Math.PI) a += 2 * Math.PI; return a; };
 function menuTeams() {
@@ -444,6 +445,7 @@ function addBots(o) {
   if (!pool.length) { dbg.error = 'bots: no robots in the roster'; return; }
   const pick = () => pool[Math.floor(Math.random() * pool.length)];
   const myAl = me.alliance === 'red' ? 'red' : 'blue';
+  playerAlliance = myAl;
   const other = myAl === 'blue' ? 'red' : 'blue';
   // starting spots across the alliance's starting line, away from the player
   const SPOTS = [1.1, 2.5, 5.6, 7.0];
@@ -533,6 +535,20 @@ function defendDrive(b, r, v, t, sk, inputs) {
   // ETR 22's blocker flap rises at the robot's back (seen in FRS), so it backs up to you
   const faceYou = (x, y) => { const [fxx, fyy] = toA(b, px, py); const [mx, my] = toA(b, x, y); return Math.atan2(fyy - my, fxx - mx) + Math.PI; };
   const inZone = px < BUMP_X[0] - 0.2;
+  // you passing into your zone (shooting from outside it): it goes and passes them back to its
+  // own zone, shooting on the move at full speed, unless you are right at the bump (about to drive in)
+  if (s0.shooting && !inZone) b.passSeenUntil = t + 5;
+  const zoneBalls = floorBalls(b, v.fuel).filter((x) => x[3] === 0);
+  if (!inZone && zoneBalls.length && (t < (b.passSeenUntil || 0) || zoneBalls.length >= 6) && px > BUMP_X[1] + 1 && ax < BUMP_X[0] - 0.15) {
+    b.guarding = false;
+    const held = heldBy(b, r, v.fuel);
+    let pick = zoneBalls[0], bestD = 1e9;
+    for (const z of zoneBalls) { const d = Math.hypot(z[1] - ax, z[2] - ay); if (d < bestD) { bestD = d; pick = z; } }
+    const res = goTo(out, b, ax, ay, heading, pick[1], pick[2], 1, true);
+    res.score = held > 0; // out of its own zone, FRS's driver assist passes toward it
+    res.block = false;
+    return res;
+  }
   let gx, gy;
   if (!inZone) {
     // goalkeeper: on your side of the bump/trench line, level with you (the hub itself is a wall)
@@ -566,74 +582,160 @@ function defendDrive(b, r, v, t, sk, inputs) {
 // its controls are always from its own driver's view.
 const frameOf = (b) => b.frame || b.alliance;
 function toA(b, fx, fy) { return frameOf(b) === 'blue' ? [fx, fy] : [FIELD_L - fx, FIELD_W - fy]; }
+const isTurret = (team) => /turret/i.test(String((team && team.archetype) || ''));
+// Field areas, in a bot's alliance coordinates: 0 its own alliance zone, 1 the near half of the
+// neutral zone, 2 the far half, 3 the other alliance's zone (-1: on a bump, or by a hub).
+function areaOf(x) {
+  if (x < BUMP_X[0] - 0.1) return 0;
+  if (x > BUMP_X[1] + 0.1 && x < FIELD_L / 2) return 1;
+  if (x >= FIELD_L / 2 && x < FIELD_L - BUMP_X[1] - 0.1) return 2;
+  if (x > FIELD_L - BUMP_X[0] + 0.1) return 3;
+  return -1;
+}
+/** Balls on the floor, in the bot's frame: [index, x, y, area]. */
+function floorBalls(b, fuel) {
+  const out = [];
+  if (!fuel || !fuel.where || !fuel.pos) return out;
+  for (let i = 0; i < fuel.count; i++) {
+    if (fuel.where[i] !== 0) continue;
+    const [bx, by] = toA(b, fuel.pos[3 * i] + FIELD_L / 2, FIELD_W / 2 - fuel.pos[3 * i + 2]);
+    if (bx < 0.4 || bx > FIELD_L - 0.4 || by < 0.3 || by > FIELD_W - 0.3) continue; // against a wall
+    const area = areaOf(bx);
+    if (area < 0) continue;
+    out.push([i, bx, by, area]);
+  }
+  return out;
+}
+/**
+ * The ball to go for. The bot picks the area (of \`areas\`) with the most balls; areas within 10
+ * balls of the busiest count as a tie, and then the closest one wins. It re-thinks every 2 s.
+ */
+function pickBall(b, ax, ay, balls, areas, t) {
+  if (t - (b.areaAt ?? -9) > 2 || !areas.includes(b.area)) {
+    const count = [0, 0, 0, 0], near = [1e9, 1e9, 1e9, 1e9];
+    for (const [, bx, by, a] of balls) { count[a]++; near[a] = Math.min(near[a], Math.hypot(bx - ax, by - ay)); }
+    const most = Math.max(...areas.map((a) => count[a]));
+    let best = -1;
+    for (const a of areas) if (count[a] > 0 && count[a] >= most - 10 && (best < 0 || near[a] < near[best])) best = a;
+    b.area = best;
+    b.areaAt = t;
+  }
+  let pick = null, bestD = 1e9;
+  for (const ball of balls) {
+    if (ball[3] !== b.area) continue;
+    // stick with the ball it was going for unless another is clearly closer
+    const d = Math.hypot(ball[1] - ax, ball[2] - ay) - (ball[0] === b.tgt ? 0.5 : 0);
+    if (d < bestD) { bestD = d; pick = ball; }
+  }
+  b.tgt = pick ? pick[0] : -1;
+  return pick;
+}
+/** How many balls the robot holds: FRS's count if it has one, else balls held near the robot. */
+function heldBy(b, r, fuel) {
+  let held = typeof r.hopperFuel === 'number' && r.hopperFuel > 0 ? r.hopperFuel : 0;
+  if (!held && fuel && fuel.where && fuel.pos) {
+    for (let i = 0; i < fuel.count; i++) if (fuel.where[i] === 2 && Math.hypot(fuel.pos[3 * i] - r.pos[0], fuel.pos[3 * i + 2] - r.pos[2]) < 1) held++;
+  }
+  return held;
+}
+const SHOOT_MOVE = 0.2; // turrets shooting at their hub on the move: 20% of top speed
+const PASS_MOVE = 0.75; // turrets passing on the move: 75%
 function botDrive(b, r, v, fuel, t, sk) {
   const out = { x: 0, y: 0, turn: 0, intake: false, score: false, outtake: false, fieldRelative: true };
   const fx = r.pos[0] + FIELD_L / 2, fy = FIELD_W / 2 - r.pos[2];
   const q = r.quat;
   const heading = Math.atan2(-(2 * (q[0] * q[2] - q[3] * q[1])), 1 - 2 * (q[1] * q[1] + q[2] * q[2]));
   const [ax, ay] = toA(b, fx, fy);
-  // balls on board: FRS's count if it has one, else balls held near the robot
-  let held = typeof r.hopperFuel === 'number' && r.hopperFuel > 0 ? r.hopperFuel : 0;
-  if (!held && fuel && fuel.where && fuel.pos) {
-    for (let i = 0; i < fuel.count; i++) if (fuel.where[i] === 2 && Math.hypot(fuel.pos[3 * i] - r.pos[0], fuel.pos[3 * i + 2] - r.pos[2]) < 1) held++;
-  }
+  const held = heldBy(b, r, fuel);
   const cap = typeof r.hopperCapacity === 'number' && r.hopperCapacity > 0 ? r.hopperCapacity : (b.team.hopper && b.team.hopper.capacity) || 30;
+  const full = held >= cap * sk.full;
   const hub = v.hubs && v.hubs[b.alliance];
   const active = hub ? !!hub.active : true;
+  const offShift = /^shift/.test(v.phase) && !active;
+  const turret = isTurret(b.team);
+  const area = areaOf(ax);
   // stuck: barely moved for 1.5 s while trying to drive: back off for a moment
   if (!b.last || t - b.last.t > 1.5) {
     if (b.last && b.moving && Math.hypot(fx - b.last.fx, fy - b.last.fy) < 0.2) {
       b.backUntil = t + 0.8;
       b.back = [Math.cos(heading + Math.PI) * 0.7, Math.sin(heading + Math.PI) * 0.7];
       b.tgt = -1;
+      b.areaAt = -9;
       b.lane = 1 - b.lane;
     }
     b.last = { t, fx, fy };
   }
   if (t < b.backUntil) return stick(out, b, b.back[0], b.back[1], 0);
-  // what to do
-  if (b.mode === 'collect') {
-    if (held >= cap * sk.full || (active && held >= 5 && t - b.since > 10)) { b.mode = 'score'; b.since = t; }
-  } else if (held === 0 && t - b.since > 1.5) { b.mode = 'collect'; b.since = t; b.tgt = -1; }
-  if (b.mode === 'score') {
-    const spot = [SHOOT_X, LANES[b.lane]];
-    const d = Math.hypot(spot[0] - ax, spot[1] - ay);
-    if (d > 0.3) return goTo(out, b, ax, ay, heading, spot[0], spot[1], sk.speed, false);
+  const balls = floorBalls(b, fuel);
+  const setMode = (m) => { if (b.mode !== m) { b.mode = m; b.since = t; } };
+
+  // ---- off-shift, other alliance: pass balls from the neutral zone into its own zone
+  if (offShift && b.alliance !== playerAlliance) {
+    if (turret) {
+      // shoot (= pass, out here) on the move while sweeping up neutral-zone balls, at 75%
+      setMode('pass');
+      const ball = pickBall(b, ax, ay, balls, [1, 2], t);
+      out.score = held > 0 && area !== 0;
+      if (ball) return goTo(out, b, ax, ay, heading, ball[1], ball[2], PASS_MOVE, true);
+      if (area === 0 || area === 3) return goTo(out, b, ax, ay, heading, BUMP_X[1] + 1.2, LANES[b.lane], sk.speed, false);
+      b.moving = false;
+      return out;
+    }
+    // dumper: fill up in the neutral zone, then pass from where it stands until it's empty
+    if (b.mode === 'pass' && held > 0 && (area === 1 || area === 2)) { b.moving = false; out.score = true; return out; }
+    if (b.mode === 'pass') setMode('fill');
+    const ball = pickBall(b, ax, ay, balls, [1, 2], t);
+    if ((full || (held > 0 && !ball)) && (area === 1 || area === 2)) { setMode('pass'); b.moving = false; out.score = true; return out; }
+    setMode('fill');
+    if (ball) return goTo(out, b, ax, ay, heading, ball[1], ball[2], sk.speed, true);
     b.moving = false;
-    // at the spot: face the hub and shoot while our hub counts
-    const [hx, hy] = toA(b, HUB_X, HUB_Y);
-    const want = Math.atan2(hy - fy, hx - fx);
-    out.turn = Math.max(-1, Math.min(1, 1.5 * wrapA(want - heading)));
-    out.score = active || v.phase === 'endgame';
-    // our hub is off: top up meanwhile (unless there was nothing left to pick up a moment ago)
-    if (!active && held < cap * sk.full && v.phase !== 'endgame' && t - b.since > 3 && t > (b.emptyUntil || 0)) { b.mode = 'collect'; b.since = t; }
     return out;
   }
-  // collect: nearest ball on the floor on our side of the field
-  if (b.tgt < 0 || !fuel || fuel.where[b.tgt] !== 0 || t - (b.tgtAt || 0) > 6) {
-    b.tgt = -1;
-    b.tgtAt = t;
-    let best = 1e9;
-    if (fuel && fuel.where && fuel.pos) {
-      for (let i = 0; i < fuel.count; i++) {
-        if (fuel.where[i] !== 0) continue;
-        const [bx, by] = toA(b, fuel.pos[3 * i] + FIELD_L / 2, FIELD_W / 2 - fuel.pos[3 * i + 2]);
-        if (bx > FIELD_L / 2 + 0.5 || bx < 0.4 || by < 0.3 || by > FIELD_W - 0.3) continue; // our half only, off the walls
-        if (bx > BUMP_X[0] - 0.5 && bx < BUMP_X[1] + 0.4) continue; // on a bump or by the hub
-        const d = Math.hypot(bx - ax, by - ay) + (bx < BUMP_X[0] !== ax < BUMP_X[0] ? 2 : 0) + Math.random() * 0.3;
-        if (d < best) { best = d; b.tgt = i; }
-      }
+  if (b.mode === 'pass' || b.mode === 'fill') setMode(held > 0 ? 'score' : 'collect');
+
+  // ---- collect: go for the busiest part of the field
+  if (b.mode === 'collect') {
+    if (full || (active && held >= 5 && t - b.since > 10)) setMode('score');
+    else {
+      const ball = pickBall(b, ax, ay, balls, [0, 1, 2, 3], t);
+      if (ball) return goTo(out, b, ax, ay, heading, ball[1], ball[2], sk.speed, true);
+      if (held > 0) setMode('score');
+      else { b.moving = false; return goTo(out, b, ax, ay, heading, BUMP_X[1] + 1, LANES[b.lane], sk.speed * 0.5, false); }
     }
   }
-  if (b.tgt < 0) {
-    // nothing left to pick up on our side: go shoot what we have, or wait by the bumps
-    b.emptyUntil = t + 5;
-    if (held > 0) { b.mode = 'score'; b.since = t; }
+
+  // ---- score
+  const counts = active || v.phase === 'endgame' || v.phase === 'transition';
+  if (turret) {
+    // into our zone at full speed, then shoot on the move at 20% while picking up our zone's balls
+    if (area !== 0) return goTo(out, b, ax, ay, heading, SHOOT_X, LANES[b.lane], sk.speed, false);
+    const ball = pickBall(b, ax, ay, balls, [0], t);
+    if (held === 0 && !ball && t - b.since > 1.5) { setMode('collect'); return out; }
+    if (!counts) {
+      // our hub is off: top up from our zone, or go get more
+      if (full) { b.moving = false; return out; }
+      if (ball) return goTo(out, b, ax, ay, heading, ball[1], ball[2], sk.speed, true);
+      setMode('collect');
+      return out;
+    }
+    out.score = held > 0;
+    if (ball) return goTo(out, b, ax, ay, heading, ball[1], ball[2], SHOOT_MOVE, true);
     b.moving = false;
-    return held > 0 ? out : goTo(out, b, ax, ay, heading, BUMP_X[1] + 1, LANES[b.lane], sk.speed * 0.5, false);
+    return out;
   }
-  const [tx, ty] = toA(b, fuel.pos[3 * b.tgt] + FIELD_L / 2, FIELD_W / 2 - fuel.pos[3 * b.tgt + 2]);
-  return goTo(out, b, ax, ay, heading, tx, ty, sk.speed, true);
+  // dumper: shoot standing at FRS's spot in front of the hub
+  if (held === 0 && t - b.since > 1.5) { setMode('collect'); return out; }
+  const spot = [SHOOT_X, LANES[b.lane]];
+  if (Math.hypot(spot[0] - ax, spot[1] - ay) > 0.3) return goTo(out, b, ax, ay, heading, spot[0], spot[1], sk.speed, false);
+  b.moving = false;
+  // FRS's driver assist turns the robot to aim while it shoots
+  out.score = counts;
+  // our hub is off: top up meanwhile (unless there was nothing left to pick up a moment ago)
+  if (!counts && !full && t - b.since > 3 && t > (b.emptyUntil || 0)) {
+    if (!balls.length) b.emptyUntil = t + 5;
+    else setMode('collect');
+  }
+  return out;
 }
 /** Drive toward (tx, ty) in alliance coordinates, crossing between zones over a bump's middle. */
 function goTo(out, b, ax, ay, heading, tx, ty, speed, intake, face) {

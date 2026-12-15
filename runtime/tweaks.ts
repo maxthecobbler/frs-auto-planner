@@ -601,9 +601,9 @@ function defendDrive(b, r, v, t, sk, inputs) {
     b.guarding = false;
     const held = heldBy(b, r, v.fuel);
     b.lastHeld = held;
-    let pick = zoneBalls[0], bestD = 1e9;
-    for (const z of zoneBalls) { const d = Math.hypot(z[1] - ax, z[2] - ay); if (d < bestD) { bestD = d; pick = z; } }
-    const res = goTo(out, b, ax, ay, heading, pick[1], pick[2], 1, true);
+    const pick = sectionBall(b, ax, ay, zoneBalls, t);
+    // intake leading toward the ball (ETR 22's intake is on the opposite side to FRS's usual lead)
+    const res = goTo(out, b, ax, ay, heading, pick[1], pick[2], 1, true, undefined, Math.PI);
     res.score = fire(b, !seemsEmpty(b, held, t), t); // out of its own zone, FRS's driver assist passes toward it
     res.block = false;
     return res;
@@ -635,6 +635,39 @@ function defendDrive(b, r, v, t, sk, inputs) {
   const res = goTo(out, b, ax, ay, heading, gx, gy, Math.max(sk.speed, 0.85), false, faceYou(ax, ay));
   res.block = b.block;
   return res;
+}
+/**
+ * The defender's next ball when passing back: your alliance zone split into 8 equal sections
+ * (2 deep x 4 across); it goes to the one with the most balls (ties: the closer one), then the
+ * closest ball in it. It re-thinks every 1.5 s, or when its section runs out.
+ */
+const SECT_X = 2, SECT_Y = 4;
+const sectionOf = (x, y) => Math.min(SECT_X - 1, Math.max(0, Math.floor(x / (BUMP_X[0] / SECT_X)))) * SECT_Y
+  + Math.min(SECT_Y - 1, Math.max(0, Math.floor(y / (FIELD_W / SECT_Y))));
+function sectionBall(b, ax, ay, balls, t) {
+  const count = new Array(SECT_X * SECT_Y).fill(0), near = new Array(SECT_X * SECT_Y).fill(1e9);
+  for (const [, bx, by] of balls) {
+    const k = sectionOf(bx, by);
+    count[k]++;
+    near[k] = Math.min(near[k], Math.hypot(bx - ax, by - ay));
+  }
+  if (t - (b.sectAt ?? -9) > 1.5 || !(count[b.sect] > 0)) {
+    let best = -1;
+    for (let k = 0; k < count.length; k++) {
+      if (!count[k]) continue;
+      if (best < 0 || count[k] > count[best] || (count[k] === count[best] && near[k] < near[best])) best = k;
+    }
+    b.sect = best;
+    b.sectAt = t;
+  }
+  let pick = balls[0], bestD = 1e9;
+  for (const ball of balls) {
+    if (sectionOf(ball[1], ball[2]) !== b.sect) continue;
+    const d = Math.hypot(ball[1] - ax, ball[2] - ay) - (ball[0] === b.tgt ? 0.3 : 0);
+    if (d < bestD) { bestD = d; pick = ball; }
+  }
+  b.tgt = pick[0];
+  return pick;
 }
 /** Alliance coordinates: x from our own alliance wall, y mirrored with it. */
 // A bot works in "alliance coordinates" of its frame (its own alliance, or for the defender yours);
@@ -823,7 +856,7 @@ function botDrive(b, r, v, fuel, t, sk) {
   return out;
 }
 /** Drive toward (tx, ty) in alliance coordinates, crossing between zones over a bump's middle. */
-function goTo(out, b, ax, ay, heading, tx, ty, speed, intake, face) {
+function goTo(out, b, ax, ay, heading, tx, ty, speed, intake, face, flip = 0) {
   const home = (x) => x < BUMP_X[0] - 0.15, neutral = (x) => x > BUMP_X[1] + 0.15;
   const far = (x) => x > FIELD_L - BUMP_X[0] + 0.15; // the other alliance's zone
   const inHome = home(ax), tHome = home(tx);
@@ -855,7 +888,7 @@ function goTo(out, b, ax, ay, heading, tx, ty, speed, intake, face) {
   // alliance coords -> field coords: the same for blue, flipped for red
   const s = frameOf(b) === 'blue' ? 1 : -1;
   // like FRS's own autos: the robot drives with its intake leading (unless told where to face)
-  const lead = b.team.intake && b.team.intake.sides ? Math.PI / 2 : Math.PI;
+  const lead = (b.team.intake && b.team.intake.sides ? Math.PI / 2 : Math.PI) + flip;
   const want = typeof face === 'number' ? face : Math.atan2(dy * s, dx * s) + lead;
   return stick(out, b, dx * k * s, dy * k * s, Math.max(-1, Math.min(1, 1.5 * wrapA(want - heading))));
 }

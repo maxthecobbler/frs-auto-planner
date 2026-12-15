@@ -422,6 +422,56 @@ const botsOn = () => botCfg.partners > 0 || botCfg.opponents > 0 || botCfg.defen
 const FIELD_L = 16.540988, FIELD_W = 8.069326, HUB_X = 4.028694, HUB_Y = 4.034663, START_LINE = 3.977894;
 const BUMP_X = [4.0617, 5.1895]; // a bump's extent from the alliance wall
 const LANES = [2.5105, 5.5585]; // the middle of each bump (robots cross the bumps here)
+// Each alliance's tower stands against its wall (blue: x 0-1.148, y 3.250-4.241). Bots keep this
+// far from it, never chase balls beside or behind it, and drive around its front.
+const TOWER = [1.1477, 3.2497, 4.2407];
+const TOWER_KEEP = 0.65;
+const TOWER_BOX = [TOWER[0] + TOWER_KEEP, TOWER[1] - TOWER_KEEP, TOWER[2] + TOWER_KEEP]; // front, low side, high side
+/** In the keep-out box of either tower (alliance coords; the far tower is the same box rotated 180 degrees). */
+const nearTower = (x, y) => (x < TOWER_BOX[0] && y > TOWER_BOX[1] && y < TOWER_BOX[2])
+  || (FIELD_L - x < TOWER_BOX[0] && FIELD_W - y > TOWER_BOX[1] && FIELD_W - y < TOWER_BOX[2]);
+/** Does the straight drive from (x0,y0) to (x1,y1) pass through the own-side tower box? */
+function crossesTower(x0, y0, x1, y1) {
+  let t0 = 0, t1 = 1;
+  const dx = x1 - x0, dy = y1 - y0;
+  for (const [p, q] of [[-dx, x0 + 1], [dx, TOWER_BOX[0] - x0], [-dy, y0 - TOWER_BOX[1]], [dy, TOWER_BOX[2] - y0]]) {
+    if (p === 0) { if (q < 0) return false; continue; }
+    const r = q / p;
+    if (p < 0) t0 = Math.max(t0, r); else t1 = Math.min(t1, r);
+    if (t0 > t1) return false;
+  }
+  return true;
+}
+/**
+ * Where to drive instead of (gx,gy) so the tower is never in the way: out of its box first if the
+ * bot is already in it, a goal inside the box moved to the box's edge, and around the box's front
+ * corner when the straight line would clip it. Works on the own-side tower; the far one is mirrored.
+ */
+function aroundTower(ax, ay, gx, gy) {
+  const far = ax > FIELD_L / 2;
+  if (far) { ax = FIELD_L - ax; ay = FIELD_W - ay; gx = FIELD_L - gx; gy = FIELD_W - gy; }
+  const [front, lo, hi] = TOWER_BOX;
+  const mid = (lo + hi) / 2;
+  const inBox = (x, y) => x < front && y > lo && y < hi;
+  let wx = gx, wy = gy;
+  if (inBox(ax, ay)) {
+    // stuck by the tower: straight out the nearest open side (sideways if it's beside the tower)
+    if (ax < TOWER[0] + 0.1) { wx = ax; wy = ay < mid ? lo - 0.15 : hi + 0.15; }
+    else { wx = front + 0.15; wy = ay; }
+  } else {
+    if (inBox(gx, gy)) {
+      if (gx < TOWER[0] + 0.1) gy = gy < mid ? lo - 0.05 : hi + 0.05; else gx = front + 0.05;
+      wx = gx; wy = gy;
+    }
+    if (crossesTower(ax, ay, wx, wy)) {
+      // round the front corner on the bot's side
+      wx = front + 0.15;
+      wy = ay < mid ? lo - 0.15 : ay > hi ? hi + 0.15 : (gy < mid ? lo - 0.15 : hi + 0.15);
+      if (ax >= front) wy = gy < mid ? lo - 0.15 : hi + 0.15;
+    }
+  }
+  return far ? [FIELD_L - wx, FIELD_W - wy] : [wx, wy];
+}
 const SHOOT_X = BUMP_X[0] - 1.1; // FRS's own autos shoot from here (in front of the hub's bumps)
 const TELEOP = new Set(['transition', 'shift1', 'shift2', 'shift3', 'shift4', 'endgame']);
 // reaction: how old (s) the defender's picture of you is, like a human driver's reaction time
@@ -692,6 +742,7 @@ function floorBalls(b, fuel) {
     if (fuel.where[i] !== 0) continue;
     const [bx, by] = toA(b, fuel.pos[3 * i] + FIELD_L / 2, FIELD_W / 2 - fuel.pos[3 * i + 2]);
     if (bx < 0.4 || bx > FIELD_L - 0.4 || by < 0.3 || by > FIELD_W - 0.3) continue; // against a wall
+    if (nearTower(bx, by)) continue; // beside or behind a tower: never worth getting stuck for
     const area = areaOf(bx);
     if (area < 0) continue;
     out.push([i, bx, by, area]);
@@ -880,6 +931,7 @@ function goTo(out, b, ax, ay, heading, tx, ty, speed, intake, face) {
     if (Math.abs(ay - lane) > 0.3 || Math.abs(ax - edge) > 0.5) { gx = edge; gy = lane; }
     else { gx = inHome ? BUMP_X[1] + 0.8 : BUMP_X[0] - 0.8; gy = lane; slow = 0.7; }
   }
+  [gx, gy] = aroundTower(ax, ay, gx, gy);
   const dx = gx - ax, dy = gy - ay, d = Math.hypot(dx, dy);
   b.moving = d > 0.2;
   if (d < 0.05) return out;

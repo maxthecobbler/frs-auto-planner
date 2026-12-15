@@ -602,8 +602,8 @@ function defendDrive(b, r, v, t, sk, inputs) {
     const held = heldBy(b, r, v.fuel);
     b.lastHeld = held;
     const pick = sectionBall(b, ax, ay, zoneBalls, t);
-    // intake leading toward the ball (ETR 22's intake is on the opposite side to FRS's usual lead)
-    const res = goTo(out, b, ax, ay, heading, pick[1], pick[2], 1, true, undefined, Math.PI);
+    // intake leading toward the ball (FRS's usual lead is right for ETR 22)
+    const res = goTo(out, b, ax, ay, heading, pick[1], pick[2], 1, true);
     res.score = fire(b, !seemsEmpty(b, held, t), t); // out of its own zone, FRS's driver assist passes toward it
     res.block = false;
     return res;
@@ -856,7 +856,7 @@ function botDrive(b, r, v, fuel, t, sk) {
   return out;
 }
 /** Drive toward (tx, ty) in alliance coordinates, crossing between zones over a bump's middle. */
-function goTo(out, b, ax, ay, heading, tx, ty, speed, intake, face, flip = 0) {
+function goTo(out, b, ax, ay, heading, tx, ty, speed, intake, face) {
   const home = (x) => x < BUMP_X[0] - 0.15, neutral = (x) => x > BUMP_X[1] + 0.15;
   const far = (x) => x > FIELD_L - BUMP_X[0] + 0.15; // the other alliance's zone
   const inHome = home(ax), tHome = home(tx);
@@ -888,7 +888,7 @@ function goTo(out, b, ax, ay, heading, tx, ty, speed, intake, face, flip = 0) {
   // alliance coords -> field coords: the same for blue, flipped for red
   const s = frameOf(b) === 'blue' ? 1 : -1;
   // like FRS's own autos: the robot drives with its intake leading (unless told where to face)
-  const lead = (b.team.intake && b.team.intake.sides ? Math.PI / 2 : Math.PI) + flip;
+  const lead = b.team.intake && b.team.intake.sides ? Math.PI / 2 : Math.PI;
   const want = typeof face === 'number' ? face : Math.atan2(dy * s, dx * s) + lead;
   return stick(out, b, dx * k * s, dy * k * s, Math.max(-1, Math.min(1, 1.5 * wrapA(want - heading))));
 }
